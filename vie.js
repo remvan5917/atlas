@@ -95,14 +95,28 @@ const VIE = (() => {
   }
 
   // le 1er du mois : la forme du mois écoulé, imprimée sans qu'il la demande (s'il y a au moins 7 jours notés)
-  async function imprimeMois() {
-    let f; try { f = await carnet('forme'); } catch (e) { return; }
-    const d = new Date(); const prec = dJ(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7);
-    const n = Object.keys(f.jours || {}).filter(k => k.startsWith(prec)).length;
-    if (n < 7) return;
-    const avant = window.__agentCapture; window.__agentCapture = [];
-    try { await tableau(true); } finally { window.__agentCapture = avant; }
-    PROACTIF.annonce(`forme-${prec}`, `Ta forme du mois de ${MOIS[+prec.slice(5) - 1]} est sur l'imprimante : ton sommeil, ton sport et ton trading, croisés.`, { expire: Date.now() + 8 * 3600000 });
+  async function imprimeMois() { // (01/12) « Mon mois » : le bilan complet en 4 pages (la maison l'imprime le 1er à 8 h 30 ; ici, le rattrapage et l'annonce)
+    const d = new Date(), prec = dJ(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7), nom = MOIS[+prec.slice(5) - 1];
+    let e_ = await lire('/maison/bilan');
+    if (!(e_ && e_.mois === prec && e_.imprime)) { try { await fetch(`${r0()}/maison/bilan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mois: prec, imprimer: true }) }); } catch (e) { return; } }
+    PROACTIF.annonce(`bilan-${prec}`, `Ton bilan « Mon mois » de ${nom} est sur l'imprimante : le corps, le trading, la vie et le travail, et tes pistes pour optimiser. Pense à me dire tes trois objectifs du mois.`, { expire: Date.now() + 8 * 3600000 });
+  }
+  async function bilan(t, n) { // « mon bilan du mois », « imprime mon bilan de novembre »
+    const d = new Date(); let mois = dJ(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7);
+    const k = MOIS.findIndex(m => n.includes(N(m))); if (k >= 0) mois = `${k > d.getMonth() ? d.getFullYear() - 1 : d.getFullYear()}-${String(k + 1).padStart(2, '0')}`;
+    if (/\b(ce mois|mois en cours)\b/.test(n)) mois = auj().slice(0, 7);
+    try { await fetch(`${r0()}/maison/bilan`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mois, imprimer: true, force: true }) }); } catch (e) { return injoignable(); }
+    fx.ok(); return say(`Je prépare ton bilan de ${MOIS[+mois.slice(5) - 1]} : quatre pages, sur l'imprimante dans une minute. Il est aussi dans tes Documents, dossier « Mon mois ».`);
+  }
+  async function objectifs(t) { // « mes objectifs du mois : … » — jusqu'au 15, pour ce mois ; après, pour le mois suivant
+    const brut = String(t).replace(/^.*?objectifs?(\s+(du|de|pour)\s+(ce\s+)?(mois|[a-zéû]+))?\s*(sont|c'?est)?\s*:?\s*/i, '');
+    const l = brut.split(/\s*(?:[;,.]|\bet puis\b|\bpuis\b|\bensuite\b|\b(?:premier|deuxi[eè]me|troisi[eè]me|second)(?: objectif)?\s*:?)\s*/i).map(x => x.trim().replace(/^(et|un|une)\s+/i, '')).filter(x => x.length > 3).slice(0, 3);
+    if (!l.length) return say("Dis-moi par exemple : « mes objectifs du mois : trois séances de sport par semaine, couché avant minuit, plus de MNQ ».");
+    const d = new Date(), cible = d.getDate() <= 15 ? auj().slice(0, 7) : dJ(new Date(d.getFullYear(), d.getMonth() + 1, 1)).slice(0, 7);
+    let f; try { f = await carnet('forme'); } catch (e) { return injoignable(); }
+    const o = Object.assign({}, f.objectifs || {}); o[cible] = l.map(x => x.charAt(0).toUpperCase() + x.slice(1));
+    try { await carnet('forme', { action: 'cle', cle: 'objectifs', valeur: o }); } catch (e) { return injoignable(); }
+    fx.ok(); return say(`Noté pour ${MOIS[+cible.slice(5) - 1]} : ${o[cible].join(' ; ')}. Je les reprendrai dans ton bilan du mois.`);
   }
   // pour la Gazette : la semaine de trading (le résultat, le plan, la revanche)
   async function ligneTrading() {
@@ -366,8 +380,10 @@ const VIE = (() => {
       if (/^(non|pas maintenant|plus tard|pas aujourd hui)\b/.test(n)) return () => { profOffre = 0; dlg.attendReponse = 0; return say("D'accord. Dis « ma leçon du jour » quand tu veux."); };
     }
     // la forme
+    if (/\b(mes|mon) objectifs? (du mois|de ce mois|pour ce mois|pour le mois|de (janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre))\b/.test(n)) return () => objectifs(t);
+    if (/\b(mon bilan (du mois|mensuel|de (janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|ce mois))|mon mois de|imprime(r)? mon bilan)\b/.test(n)) return () => bilan(t, n);
     if (/\b(mon tableau de bord|ma forme|tableau de bord de ma forme|ce qui me reussit)\b/.test(n)) return () => tableau(/\b(imprime|imprimer)\b/.test(n));
-    if (/\b(imprime|imprimer)\b.*\b(ma forme|tableau de bord)\b/.test(n)) return () => tableau(true);
+    if (/\b(imprime|imprimer)\b.*\b(ma forme|tableau de bord)\b/.test(n)) return () => bilan(t, n);
     if (/\bj ai dormi (\d{1,2})( ?h| heures?)\b/.test(n)) { const m = n.match(/\bj ai dormi (\d{1,2})/); return async () => { await note({ sommeil: +m[1] }); fx.ok(); return say(`Noté : ${m[1]} heures de sommeil.`); }; }
     // le trading
     if (/\b(mon miroir de trading|mon miroir|mes schemas de trading|mes erreurs de trading|ce qui me coute en trading)\b/.test(n)) return miroir;
