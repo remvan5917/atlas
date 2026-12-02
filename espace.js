@@ -5,6 +5,7 @@
 const ESPACE = (() => {
   const B = () => BUREAU._;
   const root = () => VOIXMAISON.root();
+  let reu = { a_venir: [], passees: [], en_cours: null }, fichesR = {}, passR = {}; // le copilote de réunion (02/12)
   let el = null, data = { a_valider: [] }, decs = [], plan = null, act = [], dos = null, revueR = null, pil = { projets: [] }, extra = {}, feuilles = {}, frQui = 'tous'; // feuilles : la feuille de route d'un projet (son outil de pilotage)
   let vue = 'jour', sel = null, cherche = '', actGenre = 'tous', pdfs = {}, majT = 0, charge = false, retouches = {}; // retouches : ses corrections du mail, gardées tant qu'il n'a pas validé
   const ouvert = () => !!el && !el.hidden;
@@ -25,7 +26,8 @@ const ESPACE = (() => {
   async function json(u, corps) { const r = await fetch(`${root()}${u}`, corps ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) } : { cache: 'no-store' }); return r.json(); }
   async function charger(r) {
     charge = true;
-    const [b, d, p, a, o, pg, fr] = await Promise.allSettled([r ? Promise.resolve(r) : B().api(), B().decApi(), json('/maison/plan'), B().api({ action: 'activite' }), B().dossierCabinet(), B().api({ action: 'pilotage' }), B().api({ action: 'feuille', projet: 'sopam' })]);
+    const [b, d, p, a, o, pg, fr, ru] = await Promise.allSettled([r ? Promise.resolve(r) : B().api(), B().decApi(), json('/maison/plan'), B().api({ action: 'activite' }), B().dossierCabinet(), B().api({ action: 'pilotage' }), B().api({ action: 'feuille', projet: 'sopam' }), typeof REUNION !== 'undefined' ? REUNION.api() : Promise.reject(new Error('pas de module'))]);
+    if (ru.status === 'fulfilled' && ru.value && ru.value.ok) reu = ru.value;
     if (pg.status === 'fulfilled' && pg.value && pg.value.projets) pil = pg.value;
     if (fr.status === 'fulfilled' && fr.value && fr.value.ok) feuilles.sopam = fr.value;
     if (b.status === 'fulfilled' && b.value) data = b.value;
@@ -37,7 +39,7 @@ const ESPACE = (() => {
   }
 
   // ---------- les vues ----------
-  const VUES_HAUT = [['jour', '☀️', "Aujourd'hui"], ['traiter', '📥', 'Tout ce qui t’attend'], ['decisions', '🗳️', 'Décisions'], ['documents', '📄', 'Documents à jour']];
+  const VUES_HAUT = [['jour', '☀️', "Aujourd'hui"], ['traiter', '📥', 'Tout ce qui t’attend'], ['reunions', '🎙️', 'Réunions'], ['decisions', '🗳️', 'Décisions'], ['documents', '📄', 'Documents à jour']];
   function planDuJour() { return plan && plan.date === isoJ() ? plan : null; }
   // (20/11 : « je n'arrive pas à m'y retrouver ») — tout est rangé par PROJET : où il en est (le pilotage général), ce qu'il attend de toi, ses documents à jour, ce qu'Atlas a fait
   const PIL_G = { 1: 'lrf', 2: 'sopam', 3: 'lrf', 4: 'outils', 5: 'admin', 6: 'trading', 7: 'famille', 8: 'outils' }; // les blocs de maison/pilotage-general.md → les projets du bureau
@@ -64,6 +66,7 @@ const ESPACE = (() => {
     let l = [];
     if (v === 'jour') l = [...(planDuJour() ? (planDuJour().actions || []).map(a => ({ k: 'plan', id: `p${a.id}`, x: a })) : []), ...documents().slice(0, 5)]; // (26/11 : un document validé restait introuvable — les 5 derniers restent sous le plan)
     else if (v === 'traiter') { const o = ordre(C); l = [...asC(o.filter(presse)), ...asD(D), ...asC(o.filter(x => !presse(x)))]; }
+    else if (v === 'reunions') l = [...(reu.en_cours ? [{ k: 'reu', id: 'live', x: reu.en_cours, sec: 'live' }] : []), ...(reu.a_venir || []).map(x => ({ k: 'reu', id: `r:${x.uid}`, x, sec: 'avenir' })), ...(reu.passees || []).map(x => ({ k: 'reu', id: `rp:${x.id}`, x, sec: 'passee' }))];
     else if (v === 'decisions') l = asD(D);
     else if (v === 'documents') l = documents();
     else if (v === 'journal') l = journal();
@@ -75,6 +78,7 @@ const ESPACE = (() => {
     if (v === 'jour') { const p = planDuJour(); return p ? (p.actions || []).filter(a => a.etat === 'a_faire').length : 0; }
     if (v === 'journal') return act.filter(e => new Date(e.at * 1000).toDateString() === new Date().toDateString()).length;
     if (v === 'documents') return documents().length;
+    if (v === 'reunions') return (reu.en_cours ? 1 : 0) + (reu.a_venir || []).filter(x => new Date(x.debut * 1000).toDateString() === new Date().toDateString()).length;
     if (v.startsWith('p:')) return items(v).filter(it => it.sec !== 'doc' || it.k === 'carte').length;
     const l = items(v); return l.length;
   }
@@ -103,6 +107,12 @@ ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bl
       const d = it.x, g = B().GROUPES[decG(d)];
       return `<div class="eb-row${on}" data-eb="sel" data-id="${esc(it.id)}" style="--c:#fcd34d"><div class="eb-av" style="--c:#fcd34d">?</div><div class="eb-row-c"><div class="eb-row-1"><b>Décision · ${esc(g.n)}</b><span>${esc(d.source || '')}</span></div><div class="eb-row-2">${esc(d.question)}</div><div class="eb-row-3"><span class="eb-chip jaune">★ ${esc(String((d.options || [])[0] || '').slice(0, 48))}</span></div></div></div>`;
     }
+    if (it.k === 'reu') {
+      const x = it.x, G = B().GROUPES[x.projet] || B().GROUPES.lrf, R = REUNION._;
+      if (it.sec === 'live') return `<div class="eb-row${on} reu-row-live" data-eb="sel" data-id="live" style="--c:#f87171"><div class="eb-av eb-av-ic" style="--c:#f87171">🎙️</div><div class="eb-row-c"><div class="eb-row-1"><b>${esc(x.titre)}</b><span>${x.etat === 'redaction' ? 'compte rendu…' : esc(R.duree(x.debut_at))}</span></div><div class="eb-row-2">${x.etat === 'redaction' ? 'J’écris le compte rendu' : `● notes en cours${(x.souffle || []).length ? ` · ${x.souffle.length} souffles` : ''}`}</div></div></div>`;
+      if (it.sec === 'avenir') return `<div class="eb-row${on}" data-eb="sel" data-id="${esc(it.id)}" style="--c:${G.c}"><div class="eb-av eb-av-ic" style="--c:${G.c}">${G.e}</div><div class="eb-row-c"><div class="eb-row-1"><b>${esc(x.titre)}</b><span>${esc(R.jourH(x.debut))}</span></div><div class="eb-row-3">${x.prete ? '<span class="eb-chip vert">✓ fiche prête</span>' : '<span class="eb-chip">fiche 1 h avant</span>'}${x.lieu ? `<span class="eb-chip">${esc(x.lieu.slice(0, 30))}</span>` : ''}</div></div></div>`;
+      return `<div class="eb-row${on}" data-eb="sel" data-id="${esc(it.id)}" style="--c:${G.c}"><div class="eb-av eb-av-ic" style="--c:${G.c}">📝</div><div class="eb-row-c"><div class="eb-row-1"><b>${esc(x.titre_cr ? x.titre_cr.replace(/^Compte rendu - /, '') : x.titre)}</b><span>${esc(quand(x.debut_at))}</span></div><div class="eb-row-3">${x.pdf ? '<span class="eb-chip ambre">📄 compte rendu</span>' : `<span class="eb-chip">${esc(x.raison || 'sans compte rendu')}</span>`}${x.n_actions ? `<span class="eb-chip bleu">${x.n_actions} action${x.n_actions > 1 ? 's' : ''} pour toi</span>` : ''}</div></div></div>`;
+    }
     if (it.k === 'plan') {
       const a = it.x, EM = { envoyer: '✉️', valider: '✅', decider: '🗳️', toi: '👤', lire: '📄' }, fini = a.etat !== 'a_faire';
       return `<div class="eb-row${on}${fini ? ' fini' : ''}" data-eb="sel" data-id="${esc(it.id)}" style="--c:#fcd34d"><div class="eb-av eb-av-ic">${EM[a.type] || '•'}</div><div class="eb-row-c"><div class="eb-row-1"><b>${esc(a.titre || '')}</b><span>${fini ? ({ fait: '✓ fait', plus_tard: '→ demain', non: '✕ non' })[a.etat] || '' : a.minutes ? `${a.minutes} min` : ''}</span></div>${a.pourquoi ? `<div class="eb-row-2">${esc(a.pourquoi)}</div>` : ''}</div></div>`;
@@ -126,15 +136,15 @@ ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bl
   function liste() {
     const l = items(), [ic, t] = titreVue();
     let corps = '', jour = '', sec = '';
-    const SEC = { retard: '⏰ En retard ou urgent', dec: '🗳️ Décisions à prendre', carte: '📥 À valider', doc: vue === 'jour' ? '📄 Tes derniers documents' : '📄 Documents à jour' };
-    const avecSec = vue === 'traiter' || vue === 'jour' || vue.startsWith('p:');
+    const SEC = { retard: '⏰ En retard ou urgent', dec: '🗳️ Décisions à prendre', carte: '📥 À valider', doc: vue === 'jour' ? '📄 Tes derniers documents' : '📄 Documents à jour', live: '● En ce moment', avenir: '🗓️ Tes prochaines réunions', passee: '📝 Les comptes rendus' };
+    const avecSec = vue === 'traiter' || vue === 'jour' || vue === 'reunions' || vue.startsWith('p:');
     l.forEach(it => {
       if (avecSec && it.sec && it.sec !== sec) { sec = it.sec; corps += `<div class="eb-jour${sec === 'retard' ? ' rouge' : ''}">${SEC[sec]}${vue === 'jour' ? '' : ` · ${l.filter(y => y.sec === sec).length}`}</div>`; }
       if (it.k === 'act' && vue === 'journal') { const d = new Date(it.x.at * 1000), j = d.toDateString() === new Date().toDateString() ? "Aujourd'hui" : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); if (j !== jour) { corps += `<div class="eb-jour">${esc(j)}</div>`; jour = j; } }
       corps += ligne(it);
     });
     const puces = vue === 'journal' ? `<div class="eb-puces">${[['tous', 'Tous'], ...Object.entries(B().GENRES_ACT).map(([k, [i_, t_]]) => [k, `${i_} ${t_}`])].filter(([k]) => k === 'tous' || act.some(e => e.genre === k)).map(([k, t_]) => `<button type="button" class="eb-puce${actGenre === k ? ' on' : ''}" data-eb="genre" data-id="${k}">${t_}</button>`).join('')}</div>` : '';
-    const vide = vue === 'jour' ? (plan && plan.date !== isoJ() ? "Le plan d'aujourd'hui n'est pas encore prêt : il arrive vers 7 h 30." : "Pas de plan du jour pour l'instant.") : cherche ? 'Rien ne correspond à ta recherche.' : vue === 'traiter' ? '✓ Ton bureau est à jour : rien à traiter.' : 'Rien ici pour le moment.';
+    const vide = vue === 'reunions' ? 'Aucune réunion de travail dans les 7 prochains jours. Pour une réunion imprévue : « Atlas, prends des notes ».' : vue === 'jour' ? (plan && plan.date !== isoJ() ? "Le plan d'aujourd'hui n'est pas encore prêt : il arrive vers 7 h 30." : "Pas de plan du jour pour l'instant.") : cherche ? 'Rien ne correspond à ta recherche.' : vue === 'traiter' ? '✓ Ton bureau est à jour : rien à traiter.' : 'Rien ici pour le moment.';
     return `<section class="eb-liste"><div class="eb-liste-t"><span>${ic}</span><b>${esc(t)}</b><small>${l.length}</small></div>${vue === 'jour' && planDuJour() && planDuJour().mot ? `<div class="eb-mot">${esc(planDuJour().mot)}</div>` : ''}${puces}<div class="eb-liste-c">${corps || `<div class="eb-vide">${vide}</div>`}</div></section>`;
   }
   // l'accueil : la journée, puis UNE carte par projet (où il en est, ce qui t'attend, ce qu'Atlas a fait cette semaine)
@@ -149,7 +159,10 @@ ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bl
       return `<button type="button" class="eb-pcarte" data-eb="vue" data-id="p:${g}" style="--c:${G[g].c}"><div class="eb-pcarte-t"><span>${G[g].e}</span><b>${esc(G[g].n)}</b>${n ? `<em>${n} pour toi</em>` : '<em class="ok">rien pour toi</em>'}</div>${feuilles[g] && feuilles[g].etapes[feuilles[g].en_cours] ? `<p class="eb-pc-etape"><b>Étape ${feuilles[g].en_cours + 1}/${feuilles[g].etapes.length}</b> · ${esc(feuilles[g].etapes[feuilles[g].en_cours].titre)}${feuilles[g].compteurs.retard ? ` · <em>${feuilles[g].compteurs.retard} tâches en retard</em>` : ''}</p>` : etat ? `<p>${esc(court(etat))}</p>` : ''}${f ? `<small>Atlas : ${f} chose${f > 1 ? 's' : ''} faite${f > 1 ? 's' : ''} cette semaine</small>` : ''}</button>`;
     };
     const prio = pil.priorites && !/^\(/.test(pil.priorites) ? `<div class="eb-bloc afaire"><h4>Les priorités de la semaine</h4><p class="pre">${esc(propre(pil.priorites))}</p></div>` : '';
-    return `<div class="eb-accueil large"><div class="eb-sur">${esc(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
+    const pr = (reu.a_venir || []).find(x => x.debut * 1000 - Date.now() < 20 * 3600000);
+    const bandeau = reu.en_cours ? `<button type="button" class="eb-reu-bandeau live" data-eb="reu-ouvre" data-id="live"><span>🎙️</span><div><b>${esc(reu.en_cours.titre)}</b><small>● ${reu.en_cours.etat === 'redaction' ? 'j’écris le compte rendu' : `notes en cours · ${esc(REUNION._.duree(reu.en_cours.debut_at))} · le souffleur est là`}</small></div><em>›</em></button>`
+      : pr ? `<button type="button" class="eb-reu-bandeau" data-eb="reu-ouvre" data-id="r:${esc(pr.uid)}"><span>🎙️</span><div><b>${esc(pr.titre)}</b><small>${esc(REUNION._.jourH(pr.debut))} · ${pr.prete ? 'ta fiche de préparation est prête' : 'ta fiche sera prête 1 h avant'}</small></div><em>›</em></button>` : '';
+    return `<div class="eb-accueil large"><div class="eb-sur">${esc(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>${bandeau}
 <h2>${reste.length ? `Ton plan du jour : ${reste.length} action${reste.length > 1 ? 's' : ''}, environ ${reste.reduce((s_, a) => s_ + (+a.minutes || 0), 0)} min.` : cartes().length || lesDecs().length ? 'Tout est préparé : choisis un projet, ou commence par « Tout ce qui t’attend ».' : 'Ton bureau est à jour. Va trader tranquille.'}</h2>
 ${reste.length && vue !== 'jour' ? `<div class="eb-actions" style="position:static;margin:0 0 18px;padding:0;background:none">${btn('☀️ Ouvrir mon plan du jour', 'vue', 'jour', 'vert')}</div>` : ''}${prio}
 <div class="eb-sous-t">Tes projets</div><div class="eb-pcartes">${gs.map(carteP).join('')}</div>
@@ -301,6 +314,31 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (r.fichiers) return `${tete}<h2 class="eb-lec-titre">${esc(B().lisible(e.t, '').texte)}</h2><div class="eb-bloc"><h4>Les factures déposées</h4>${r.fichiers.map(f => f.ok ? `<button type="button" class="eb-fic" data-eb="piece" data-id="${esc(f.nom)}">🧾 ${esc(f.nom)} <span>›</span></button>` : `<div class="eb-fic off">🧾 ${esc(f.nom)} (plus sur l'ordinateur)</div>`).join('')}</div>`;
     return tete;
   }
+  // le copilote de réunion : la fiche avant, le direct pendant, le compte rendu après
+  async function lectureReu(it) {
+    const R = REUNION._;
+    if (it.sec === 'live') return R.liveHtml(reu.en_cours);
+    if (it.sec === 'avenir') {
+      const u = it.x.uid;
+      if (!fichesR[u]) { const z = el.querySelector('.eb-lecture'); if (z) z.innerHTML = `<div class="eb-lec">${R.ficheHtml(it.x, null)}</div>`; try { fichesR[u] = await REUNION.api({ action: 'fiche', uid: u }); } catch (e) { return `<div class="eb-vide">L'ordinateur de la maison ne répond pas.</div>`; } if (fichesR[u].ok) it.x.prete = true; }
+      return R.ficheHtml(it.x, fichesR[u]);
+    }
+    const k = it.x.id;
+    if (!passR[k]) { try { passR[k] = await REUNION.api({ action: 'passee', id: k }); } catch (e) { return `<div class="eb-vide">L'ordinateur de la maison ne répond pas.</div>`; } }
+    return passR[k].ok ? R.passeeHtml(passR[k]) : `<div class="eb-vide">${esc(passR[k].raison || 'introuvable')}</div>`;
+  }
+  function majReunion(c) { // toutes les 6 s pendant la réunion : seulement ce qui bouge (jamais la note qu'il est en train d'écrire)
+    const avant = reu.en_cours; reu.en_cours = c;
+    if (!c && avant) { charger().then(() => { if (sel === 'live') sel = reu.passees && reu.passees[0] ? `rp:${reu.passees[0].id}` : null; dessine(); }); return; }
+    if (!c || vue !== 'reunions') return;
+    if (!avant || avant.etat !== c.etat) return dessine();
+    if (sel !== 'live') return;
+    const z = el.querySelector('.eb-lecture'); if (!z || !z.querySelector('.reu-live-tete')) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = REUNION._.liveHtml(c);
+    ['.reu-live-tete .eb-sur', '.reu-cartes'].forEach(q => { const a = z.querySelector(q), b = tmp.querySelector(q); if (a && b && a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; });
+    const tr = z.querySelector('.reu-transc'), tr2 = tmp.querySelector('.reu-transc'); if (tr && tr2) { const o = tr.open; tr.innerHTML = tr2.innerHTML; tr.open = o; }
+    const nl = z.querySelectorAll('.eb-sous-t').length !== tmp.querySelectorAll('.eb-sous-t').length; if (nl && !(document.activeElement && document.activeElement.id === 'reu-note')) lecture();
+  }
   async function lecture() {
     const z = el.querySelector('.eb-lecture'); if (!z) return;
     if (vue === 'revue') {
@@ -312,6 +350,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (!it) { z.innerHTML = vue.startsWith('p:') ? tableauProjet(vue.slice(2)) : accueil(); z.scrollTop = 0; return; }
     const retour = `<button type="button" class="eb-retour" data-eb="retour">← ${esc(titreVue()[1])}</button>` + (vue.startsWith('p:') ? `<button type="button" class="eb-fil" data-eb="retour">← ${esc(titreVue()[0])} ${esc(titreVue()[1])} : la fiche du projet</button>` : '');
     let h = '';
+    if (it.k === 'reu') { z.innerHTML = `${retour}<div class="eb-lec">${await lectureReu(it)}</div>`; if (sel === it.id) { const i_ = z.querySelector('#reu-note'); if (i_ && window.innerWidth >= 900) i_.focus(); } return; }
     if (it.k === 'carte') h = lectureCarte(it.x);
     else if (it.k === 'dec') h = lectureDec(it.x);
     else if (it.k === 'plan') h = lecturePlan(it.x);
@@ -350,7 +389,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     });
     return best;
   }
-  async function ouvre(v, r, q) {
+  async function ouvre(v, r, q, pre) {
     if (!el) { el = document.createElement('div'); el.id = 'espace-bureau'; document.body.appendChild(el); el.addEventListener('click', clic); el.addEventListener('input', saisie); }
     if (v) { vue = v; sel = null; } else if (!ouvert()) { vue = S.espaceVue || 'jour'; sel = null; }
     if (vue === 'urgent') vue = 'traiter'; // (l'ancienne vue « urgent » : c'est maintenant la première partie de « Tout ce qui t'attend »)
@@ -360,6 +399,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (!el.innerHTML) el.innerHTML = '<div class="eb-vide" style="padding-top:40vh">J\'ouvre ton bureau…</div>';
     await charger(r);
     if (q) { const d = trouveDoc(q); if (d) sel = d.id; }
+    if (pre) sel = pre; else if (vue === 'reunions' && !sel && reu.en_cours) sel = 'live';
     if (!sel && window.innerWidth >= 900 && ['traiter', 'decisions', 'documents'].includes(vue)) { const l = items(); if (l.length) sel = l[0].id; }
     dessine();
     clearInterval(majT); majT = setInterval(rafraichit, 90000);
@@ -389,6 +429,12 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (a === 'retour') { sel = null; el.classList.remove('lit'); return dessine(); }
     if (a === 'filtre') { S.bureauFiltre = id; save(); sel = null; return dessine(); }
     if (a === 'genre') { actGenre = id; sel = null; return dessine(); }
+    if (a === 'reu-ouvre') { vue = 'reunions'; sel = id; S.espaceVue = vue; save(); return dessine(); }
+    if (a === 'reu-go') { b.disabled = true; await REUNION.demarre(id); await charger(); sel = 'live'; return dessine(); }
+    if (a === 'reu-refais') { b.disabled = true; b.textContent = 'Je refais…'; try { fichesR[id] = await REUNION.api({ action: 'fiche', uid: id, refais: true }); } catch (e) { toast("L'ordinateur de la maison ne répond pas"); } return lecture(); }
+    if (a === 'reu-stop') { b.disabled = true; b.textContent = 'J’arrête…'; await REUNION.arrete(true); toast('Notes arrêtées : le compte rendu arrive dans 2 ou 3 minutes'); REUNION._.suit(); return; }
+    if (a === 'reu-note') { const i_ = el.querySelector('#reu-note'), t_ = (i_ && i_.value || '').trim(); if (!t_) return toast('Écris ce qu’il faut noter'); i_.value = ''; await REUNION.note(t_); i_.focus(); return; }
+    if (a === 'reu-pdf') return REUNION._.pdf(id);
     if (a === 'frqui') { frQui = id; const z = el.querySelector('.eb-lecture'), y = z ? z.scrollTop : 0; dessine(); const z2 = el.querySelector('.eb-lecture'); if (z2) z2.scrollTop = y; return; }
     if (a === 'maj') { try { await B().api({ action: 'tour' }); } catch (e) { return toast("L'ordinateur de la maison ne répond pas"); } toast('Je relis tes mails : les nouveautés arrivent dans quelques minutes'); return; }
     if (a === 'voix') { await BUREAU.valideVoix(); if (ouvert()) { await charger(); dessine(); } return; }
@@ -435,6 +481,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
   // le clavier : ↑ ↓ pour passer d'une ligne à l'autre, Échap pour fermer (pas pendant qu'il écrit)
   document.addEventListener('keydown', ev => {
     if (!ouvert()) return;
+    if (ev.key === 'Enter' && ev.target && ev.target.id === 'reu-note') { ev.preventDefault(); const bt = el.querySelector('[data-eb="reu-note"]'); if (bt) bt.click(); return; }
     const t = ev.target, ecrit = t && /^(TEXTAREA|INPUT|SELECT)$/.test(t.tagName);
     if (ev.key === 'Escape') { if (ecrit) { t.blur(); return; } if (!$('#board').hidden) return; ev.preventDefault(); return ferme(); }
     if (ecrit || !/^(ArrowDown|ArrowUp|j|k)$/.test(ev.key)) return;
@@ -442,5 +489,5 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     let i = l.findIndex(x => x.id === sel); i = /ArrowDown|j/.test(ev.key) ? Math.min(l.length - 1, i + 1) : Math.max(0, i - 1);
     ev.preventDefault(); sel = l[i].id; dessine();
   });
-  return { ouvre, ferme, ouvert, trouveDoc: q => { const d = trouveDoc(q); return d ? titreDoc(d) : ''; } };
+  return { ouvre, ferme, ouvert, vueReunion: () => vue === 'reunions', majReunion, trouveDoc: q => { const d = trouveDoc(q); return d ? titreDoc(d) : ''; } };
 })();

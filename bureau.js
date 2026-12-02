@@ -405,6 +405,8 @@ ${sec('Ton trading · tes chiffres', '#fcd34d', 'statistiques de ton journal, pa
     return say("D'accord, je la remets dans ton bureau.");
   }
   function route(t, n) {
+    const reu = typeof REUNION !== 'undefined' && REUNION.route(t, n); // le copilote de réunion : « prends des notes », « note ça : … », « fin de la réunion », « ma fiche de réunion »
+    if (reu) return reu;
     if (typeof ESPACE !== 'undefined' && ESPACE.ouvert() && /^(atlas )?(ferme|quitte|sors du|cache|range) (le |mon |l )?(bureau|espace bureau|espace de travail)\b/.test(n)) return () => { ESPACE.ferme(); return say("Je range le bureau."); };
     if (/\b(mes decisions|decisions a prendre|qu est ce que je dois decider|les decisions)\b/.test(n)) return () => { S.bureauFiltre = 'tout'; save(); return bureau('decisions'); };
     if (/\b(mes documents|les documents (a relire|de l atelier)|documents a relire)\b/.test(n)) return () => bureau('documents');

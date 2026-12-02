@@ -83,7 +83,7 @@ const VISIO = (() => {
       S.settings.conversation = false; S.settings.proactif = false; save(); // il ne coupe pas la parole aux invités
       await Promise.all([studio('', true), pc({ action: 'musique', quoi: 'pause' }).catch(() => {}), pc({ action: 'radio_stop' }).catch(() => {}), pc({ action: 'nepasderanger', oui: true }).catch(() => {})]);
       fx.ok();
-      return say("Mode visio : lumière de studio dans le salon, la musique coupée, plus aucune notification sur l'écran. Je ne parle que si on m'appelle par mon nom. Bonne visio.");
+      return say(`Mode visio : lumière de studio dans le salon, la musique coupée, plus aucune notification sur l'écran. Je ne parle que si on m'appelle par mon nom.${typeof REUNION !== 'undefined' && !REUNION.actif() ? " Si c'est une réunion de travail, dis « Atlas, prends des notes » : je fais le compte rendu." : ''} Bonne visio.`);
     }
     const v = S.visio;
     if (v) {
@@ -93,7 +93,8 @@ const VISIO = (() => {
     S.visio = null; save();
     try { await pc({ action: 'nepasderanger', oui: false }); } catch (e) { /* tant pis */ }
     fx.ok();
-    return say(v ? "Fin de la visio : les lumières sont comme avant, et les notifications reviennent." : "Les notifications sont revenues.");
+    const notes = typeof REUNION !== 'undefined' && REUNION.actif() ? await REUNION.arrete(true) : ''; // (02/12) la fin de la visio arrête aussi les notes de réunion
+    return say(`${v ? "Fin de la visio : les lumières sont comme avant, et les notifications reviennent." : "Les notifications sont revenues."}${notes ? ` ${notes}` : ''}`);
   }
 
   /* ---------- le spectacle : « présente-toi à mes invités » (à la maison : la grande séquence ; en visio : la version courte) ---------- */
