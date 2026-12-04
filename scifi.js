@@ -110,6 +110,15 @@ const SCIFI = (() => {
   const quand = at => { const m = Math.round((Date.now() - at) / 60000); return m < 60 ? `il y a ${m} minute${m > 1 ? 's' : ''}` : `à ${hhmm(new Date(at))}`; };
 
   /* ---------- départ, retour ---------- */
+  // (04/12 : « Atlas a dit que je suis parti sans que je parte ») — un « je pars », « on part », « je m'en vais » AU MILIEU d'une phrase
+  // (« on part sur la sauce », « je m'en vais couper les oignons ») ne met plus la maison en garde : seul l'ordre NET le fait
+  // (« je pars », « Atlas, on s'en va, à ce soir ») ; dans une phrase plus longue, il demande d'abord « Tu pars de la maison ? » ;
+  // en pleine cuisine (le pas-à-pas ouvert), il ne demande même pas.
+  const DEPART = /\b(protocole depart|je pars|on part|je m en vais|on s en va|je sors de la maison|je quitte la maison|mode absent)\b/;
+  const DEPART_NET = /^(protocole depart|((active le|active|passe en|mets la maison en) )?mode absent|je pars|on part|je m en vais|on s en va|je sors|je sors de la maison|je quitte la maison|on quitte la maison|surveille la maison)( (de la maison|maintenant|la|atlas|bon|allez|a plus( tard)?|a toute( a l heure)?|a tout a l heure|a tout de suite|a ce soir|a demain|bye|salut|ciao|au revoir|bonne (journee|soiree|nuit)|merci))*$/;
+  const departNet = n => DEPART_NET.test(String(n || '').replace(/^((ok|bon|ben|allez|alors|dis|eh|hey|bref) )*(atlas )?((ok|bon|ben|allez|alors|bref) )*/, '').trim());
+  let departOffre = 0;
+  function demandeDepart() { departOffre = Date.now() + 30000; dlg.attendReponse = departOffre; return say('Tu pars de la maison ? Dis « oui », et je la mets en garde.'); }
   async function depart() {
     let l = []; try { l = (await appel('/maison/appareils', null, 15000)).appareils || []; } catch (e) { return say("L'ordinateur de la maison ne répond pas."); }
     // les chambres aussi (papa l'a demandé) — sauf si son fils est à la maison : on ne lui éteint pas la lumière
@@ -905,12 +914,19 @@ const SCIFI = (() => {
     if (/\b(supprime|efface|enleve|annule|retire)\b.*\balertes? de prix\b/.test(n)) return () => prixListe(true);
     if (/\b(previens moi|alerte moi|dis moi|averti?s moi|mets une alerte|pose une alerte|alerte)\b.*\b(si|quand|des que|lorsque)\b/.test(n) && INSTR.some(([re]) => re.test(n)) && /\d/.test(t)) return () => prixAlerte(t, n);
     if (/\b(scan (de securite|du perimetre|des cameras)|scanne (le perimetre|la maison|les cameras|les alentours)|protocole (de )?securite|verifie (le perimetre|toutes les cameras|la maison)|tout est en ordre dehors)\b/.test(n)) return scan;
-    if (/\b(protocole depart|je pars|on part|je m en vais|on s en va|je sors de la maison|je quitte la maison|mode absent)\b/.test(n) && !/\b(visio|en vacances dans|chez moi ce soir)\b/.test(n) && !/\b(fin|arrete|sors) (du )?mode absent\b/.test(n)) return depart;
+    if (departOffre > Date.now()) { // « Tu pars de la maison ? »
+      if (/^(oui|ouais|ok|d accord|vas y|exactement|c est ca|bien sur|allez|oui je pars|je pars)\b/.test(n)) return () => { departOffre = 0; dlg.attendReponse = 0; return depart(); };
+      if (/^(non|mais non|pas du tout|je reste|laisse|pas la peine)\b/.test(n)) return () => { departOffre = 0; dlg.attendReponse = 0; return say("D'accord, je ne touche à rien."); };
+    }
+    if (DEPART.test(n) && !/\b(visio|en vacances dans|chez moi ce soir)\b/.test(n) && !/\b(fin|arrete|sors) (du )?mode absent\b/.test(n)) {
+      if (departNet(n)) return depart;
+      if (!(typeof CUISINEUI !== 'undefined' && CUISINEUI.actif())) return demandeDepart;
+    }
     if (/\b(protocole retour|je suis (rentre|de retour|a la maison)|on est (rentres?|de retour)|me revoila|fin du mode absent|mode presence)\b/.test(n)) return retour;
     if (/\b(etat des systemes|etat de tes systemes|diagnostic( complet| du systeme| de la maison)?|rapport systeme|comment vont (tes|les) systemes|statut (des )?systemes|etat de l ordi(nateur)?)\b/.test(n) && !/\bshadow\b/.test(n)) return systemes;
     if (/\b(qui est (a la maison|present|dans la maison)|il y a qui a la maison|qui est rentre|qui est dans la maison|y a quelqu un a la maison|ou est (mon fils|le petit))\b/.test(n)) return presence;
     if (/\b(lance la fusee|lancement de la fusee|decollage|compte a rebours|fais decoller la fusee)\b/.test(n)) return fusee; // avec Shadow s'il est réveillé
     return null;
   }
-  return { route, scan, hud, modeCockpit, rapportNuit, commandement, ronde };
+  return { route, scan, hud, modeCockpit, rapportNuit, commandement, ronde, departNet };
 })();

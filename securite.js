@@ -364,7 +364,7 @@ const SECURITE = (() => {
   }
   function route(t, n) {
     const nd = routeNuit(t, n); if (nd) return nd;
-    if (/\b(mode absent|je pars|on part|je m en vais|je sors de la maison|on s en va de la maison|surveille la maison)\b/.test(n) && !/\balarme\b/.test(n)) return () => modeAbsent(true);
+    if (/\b(mode absent|je pars|on part|je m en vais|je sors de la maison|on s en va de la maison|surveille la maison)\b/.test(n) && !/\balarme\b/.test(n) && (typeof SCIFI === 'undefined' || SCIFI.departNet(n))) return () => modeAbsent(true); // (04/12) seulement l'ordre net : « on part sur la sauce » n'est pas un départ
     if (/\b(bilan de sante|etat de sante|tout fonctionne|tout marche|est ce que tout va bien|tu vas bien atlas|diagnostic de la maison)\b/.test(n)) return async () => {
       let j; try { j = await appel('/maison/alertes?depuis=99999999999999', null, 8000); sante = j.sante || sante; } catch (e) { return say("L'ordinateur de la maison ne répond pas : c'est déjà un problème."); }
       const pb = (sante && sante.problemes) || [];
