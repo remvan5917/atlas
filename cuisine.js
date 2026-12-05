@@ -339,6 +339,14 @@ Réponds UNIQUEMENT en JSON : {"jours": [{"matin": "…", "midi": "…", "collat
   }
 
   /* ---------- le batch cooking du dimanche : les bases de la semaine, étape par étape, à la voix ---------- */
+  // toutes les étapes du batch d'un coup, à l'écran (lire, préparer, faire les courses) — le pas-à-pas guidé reste « on lance le batch cooking »
+  async function recettesBatch() {
+    let c; try { c = await charge(true); } catch (e) { return injoignable(); }
+    const et = c.batch || [];
+    if (!et.length) return say("Je n'ai pas encore de recettes de batch cooking : dis d'abord « fais les menus de la semaine ».");
+    showBoard(`<div style="text-align:left;font-family:system-ui;min-width:min(92vw,700px);max-height:78vh;overflow:auto"><small style="letter-spacing:.3em;color:#fcd34d">LES RECETTES DU BATCH · ${et.length} ÉTAPES</small>${et.map((x, i) => `<div style="display:flex;gap:12px;margin-top:10px;padding:10px 12px;background:rgba(255,255,255,.06);border-radius:12px"><b style="flex:0 0 30px;height:30px;border-radius:50%;background:#fcd34d;color:#1c1917;display:grid;place-items:center;font-size:15px">${i + 1}</b><div style="font-size:16px;line-height:1.4;color:#fff7ed">${esc(x.texte)}${x.minutes ? `<div style="margin-top:3px;font-size:13px;color:#fcd34d">⏱ ${x.minutes} min</div>` : ''}</div></div>`).join('')}<div style="margin-top:12px;font-size:13px;color:#94a3b8">Pour être guidé étape par étape, avec les minuteurs : « Atlas, on lance le batch cooking ».</div></div>`);
+    return say(`Voilà les ${et.length} étapes du batch. Pour que je te guide une par une, avec les minuteurs, dis « on lance le batch cooking ».`);
+  }
   async function batchCooking() {
     let c; try { c = await charge(true); } catch (e) { return injoignable(); }
     const et = c.batch || [];
@@ -572,6 +580,9 @@ Réponds UNIQUEMENT en JSON : {"jours": [{"matin": "…", "midi": "…", "collat
     if (/\b(qu est ce qu il y a|qu y a t il|quoi)\b.*\b(frigo|refrigerateur|placard|congelateur|garde manger)\b|\b(mon|le) garde manger\b/.test(n) && !/\b(inventaire|regarde)\b/.test(n)) return () => contenu(n);
     if (/\b(inventaire|regarde|scanne)\b.*\b(frigo|refrigerateur|placard|congelateur)\b/.test(n)) return () => inventaire(n);
     if (/\b(change|remplace|modifie)\b.*\b(menu|diner|repas|plat|petit dejeuner|petit dej|dejeuner|midi|collation|gouter)\b/.test(n) && (JOURS_SEM.some(x => n.includes(x)) || /\b(demain|ce soir|ce midi|ce matin|aujourd hui)\b/.test(n))) return () => changeJour(t, n);
+    // (05/12 : « il ne montre pas ») — « montre les menus », « affiche les recettes » : on les MONTRE à l'écran (avant, seul « quels sont les menus » marchait)
+    if (/\b(montre|affiche|fais voir|donne|lis|ouvre|voir)( moi| nous)? (les |la |des )?(recettes?|etapes)\b(?! (de|du|des|d|au|aux|avec) (?!batch|la semaine|semaine))|\b(recettes?|etapes) (du|de la|de) (batch|semaine|menus?)\b|\bcomment (on )?(fait|faire|prepare|preparer) (le|mon|notre) batch\b/.test(n) && !/\b(nouvelles?|renouvelle|garde|enregistre)\b/.test(n)) return recettesBatch;
+    if (/\b(montre|affiche|fais voir|ouvre|voir|donne)( moi| nous)? (les |mes |nos |le |la )?(menus?|planning des repas|repas de la semaine)\b/.test(n) && !/\b(fais|prepare|genere|cree|refais|nouveaux|imprime)\b/.test(n)) return async () => { let c; try { c = await charge(true); } catch (e) { return injoignable(); } const j = (c.menus || []).filter(x => x.date >= auj()); if (!j.length) return menus(); tableauMenus(j, []); return say(`Voilà les menus jusqu'à ${JOURS_SEM[new Date(`${j[j.length - 1].date}T12:00:00`).getDay()]}. Pour les recettes, dis « montre les recettes ».`); };
     if (/\b(quels? (sont les )?menus|les menus de la semaine|nos menus|mes menus)\b/.test(n) && !/\b(fais|prepare|genere|cree|refais|nouveaux)\b/.test(n)) return async () => { let c; try { c = await charge(true); } catch (e) { return injoignable(); } const j = (c.menus || []).filter(x => x.date >= auj()); if (!j.length) return menus(); tableauMenus(j, []); return say(`Au menu : ${j.map(x => `${JOURS_SEM[new Date(`${x.date}T12:00:00`).getDay()]}, ${x.plat}`).join(' ; ')}.`); };
     if (/\b(menus? de la semaine|menus? pour la semaine|planning des repas|les repas de la semaine|organise les repas|fais (les|mes|nos) menus|prepare (les|mes|nos) menus)\b/.test(n)) return () => semaineValidee({ debut: typeof AGENDA !== 'undefined' && AGENDA._semaine ? dateJ(AGENDA._semaine()[0]) : auj(), imprime: true }); // les choix, le tableau validé, les courses, l'impression
     if (/\b(batch cooking|batch|preparation de la semaine|on prepare la semaine|cuisine de la semaine)\b/.test(n) && /\b(lance|on lance|commence|on fait|demarre|c est parti|on y va|batch cooking)\b/.test(n)) return batchCooking;
