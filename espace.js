@@ -9,6 +9,9 @@ const ESPACE = (() => {
   let el = null, data = { a_valider: [] }, decs = [], plan = null, act = [], dos = null, revueR = null, pil = { projets: [] }, extra = {}, feuilles = {}, frQui = 'tous'; // feuilles : la feuille de route d'un projet (son outil de pilotage)
   let vue = 'jour', sel = null, cherche = '', actGenre = 'tous', pdfs = {}, majT = 0, charge = false, retouches = {}; // retouches : ses corrections du mail, gardées tant qu'il n'a pas validé
   const ouvert = () => !!el && !el.hidden;
+  const tel = () => window.innerWidth <= 760; // (18/12 « mon bureau nomade ») au téléphone : une barre d'onglets en bas, sous le pouce
+  const ST = () => typeof STYLET !== 'undefined';
+  let lectureNote = '', dessus = false; // la note qu'Atlas est en train de lire ; dessus : ouvert par l'icône, devant l'écran de démarrage
   const filtre = () => S.bureauFiltre || 'tout';
   const isoJ = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const pro = x => B().estPro_(x) || B().projetDe(x) === 'sopam';
@@ -35,6 +38,7 @@ const ESPACE = (() => {
     plan = p.status === 'fulfilled' ? (p.value.plan || null) : plan;
     act = a.status === 'fulfilled' ? (a.value.activite || []).slice().sort((x, y) => y.at - x.at) : act;
     dos = o.status === 'fulfilled' ? o.value : dos;
+    if (ST()) await STYLET.charge();
     charge = false;
   }
 
@@ -91,7 +95,7 @@ const ESPACE = (() => {
     return `<nav class="eb-nav">
 <div class="eb-nav-bloc">${VUES_HAUT.map(([v, ic, t]) => lien(v, ic, t, compte(v))).join('')}</div>
 ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bloc">${projets.map(([g, n]) => lien(`p:${g}`, `<i class="eb-pt" style="background:${G[g].c}"></i>`, G[g].n, n, G[g].c)).join('')}</div>` : ''}
-<div class="eb-nav-titre">Suivi</div><div class="eb-nav-bloc">${lien('journal', '📜', "Ce qu'a fait Atlas", compte('journal'))}${lien('revue', '📊', 'Revue de la semaine', '')}${dos && filtre() !== 'perso' ? `<button type="button" class="eb-nav-l" data-eb="dossier"><span class="eb-nav-ic">🧾</span><span class="eb-nav-t">Dossier du cabinet</span><span class="eb-nb ambre">!</span></button>` : ''}</div>
+<div class="eb-nav-titre">Suivi</div><div class="eb-nav-bloc">${ST() && !tel() ? lien('notes', '✍️', 'Mes notes au stylet', STYLET.aLire()) : ''}${lien('journal', '📜', "Ce qu'a fait Atlas", compte('journal'))}${lien('revue', '📊', 'Revue de la semaine', '')}${dos && filtre() !== 'perso' ? `<button type="button" class="eb-nav-l" data-eb="dossier"><span class="eb-nav-ic">🧾</span><span class="eb-nav-t">Dossier du cabinet</span><span class="eb-nb ambre">!</span></button>` : ''}</div>
 <div class="eb-nav-pied">${data.faits_semaine ? `<b>${data.faits_semaine}</b> validé${data.faits_semaine > 1 ? 's' : ''} cette semaine` : ''}${data.en_cours ? '<div class="eb-lit">● je lis tes mails…</div>' : ''}</div></nav>`;
   }
   function ligne(it) {
@@ -130,10 +134,14 @@ ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bl
     const h = VUES_HAUT.find(([v]) => v === vue);
     if (h) return [h[1], h[2]];
     if (vue === 'journal') return ['📜', "Ce qu'a fait Atlas · 14 jours"];
+    if (vue === 'notes') return ['✍️', 'Mes notes'];
+    if (vue === 'plus') return ['☰', 'Tout le bureau'];
     if (vue === 'revue') return ['📊', 'La revue de la semaine'];
     const g = B().GROUPES[vue.slice(2)]; return g ? [g.e, g.n] : ['', ''];
   }
   function liste() {
+    if (vue === 'notes' && ST()) return STYLET.liste(sel);
+    if (vue === 'plus') return plus();
     const l = items(), [ic, t] = titreVue();
     let corps = '', jour = '', sec = '';
     const SEC = { retard: '⏰ En retard ou urgent', dec: '🗳️ Décisions à prendre', carte: '📥 À valider', doc: vue === 'jour' ? '📄 Tes derniers documents' : '📄 Documents à jour', live: '● En ce moment', avenir: '🗓️ Tes prochaines réunions', passee: '📝 Les comptes rendus' };
@@ -346,6 +354,11 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
       try { revueR = await (await fetch(`${root()}/maison/revue`, { cache: 'no-store' })).json(); z.innerHTML = `<div class="eb-revue">${B().revueHtml(revueR, false)}</div>`; } catch (e) { z.innerHTML = '<div class="eb-vide">L\'ordinateur de la maison ne répond pas.</div>'; }
       return;
     }
+    if (sel && sel.startsWith('st:') && ST()) {
+      const id = sel.slice(3), y = sel === z.dataset.st ? z.scrollTop : 0;
+      z.innerHTML = `<button type="button" class="eb-retour" data-eb="retour">← Mes notes</button>${STYLET.lecture(id, lectureNote === id)}`; z.dataset.st = sel; z.scrollTop = y; return;
+    }
+    if (vue === 'notes' || vue === 'plus') { z.innerHTML = `<div class="eb-accueil"><div class="eb-sur">Bureau nomade</div><h2>Écris au stylet : Atlas recopie ta page et en fait tes tâches.</h2><div class="eb-actions" style="position:static;margin:0;padding:0;background:none"><button type="button" class="eb-btn vert" data-eb="st-nouv">✍️ Nouvelle note</button></div></div>`; return; }
     const it = items().find(i => i.id === sel) || extra[sel];
     if (!it) { z.innerHTML = vue.startsWith('p:') ? tableauProjet(vue.slice(2)) : accueil(); z.scrollTop = 0; return; }
     const retour = `<button type="button" class="eb-retour" data-eb="retour">← ${esc(titreVue()[1])}</button>` + (vue.startsWith('p:') ? `<button type="button" class="eb-fil" data-eb="retour">← ${esc(titreVue()[0])} ${esc(titreVue()[1])} : la fiche du projet</button>` : '');
@@ -364,7 +377,8 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     const seg = (k, t) => `<button type="button" class="${f === k ? 'on ' + k : ''}" data-eb="filtre" data-id="${k}">${t}</button>`;
     const garde = document.activeElement && el.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) ? document.activeElement.id : '';
     const valeurs = {}; el.querySelectorAll('textarea[id],input[id]').forEach(i => { valeurs[i.id] = i.value; });
-    el.className = `eb${vue === 'revue' ? ' large' : ''}${sel ? ' lit' : ''}${vue.startsWith('p:') && !sel ? ' fiche' : ''}`; // (fiche : sur le téléphone, un projet s'ouvre sur sa fiche)
+    el.className = `eb${dessus ? ' dessus' : ''}${vue === 'revue' ? ' large' : ''}${sel ? ' lit' : ''}${vue.startsWith('p:') && !sel ? ' fiche' : ''}`; // (fiche : sur le téléphone, un projet s'ouvre sur sa fiche)
+    if (tel()) { dessineTel(); return; }
     el.innerHTML = `<header class="eb-haut"><div class="eb-marque"><span>ATLAS</span><b>Mon bureau</b></div>
 <div class="eb-seg">${seg('tout', `Tout · ${C.length}`)}${seg('pro', `Pro · ${nPro}`)}${seg('perso', `Perso · ${C.length - nPro}`)}</div>
 <label class="eb-cherche"><span>⌕</span><input type="search" id="eb-q" placeholder="Chercher un nom, un sujet…" value="${esc(cherche)}"></label>
@@ -374,6 +388,39 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (garde) { const i = el.querySelector(`#${garde}`); if (i) { i.focus(); if (i.setSelectionRange && i.type !== 'email') try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) { /* rien */ } } }
     const r = el.querySelector('.eb-row.on'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
     lecture();
+  }
+
+  // ---------- au téléphone : le bureau nomade (18/12) — une chose à la fois, tout sous le pouce, la plume au milieu ----------
+  const VUES_TAB = ['jour', 'traiter', 'documents'];
+  function barre() {
+    const t = (v, ic, txt, n, rouge) => `<button type="button" class="eb-tab${vue === v || (v === 'plus' && !VUES_TAB.includes(vue)) ? ' on' : ''}" data-eb="vue" data-id="${v}"><span>${ic}</span><small>${txt}</small>${n ? `<i${rouge ? ' class="rouge"' : ''}>${n}</i>` : ''}</button>`;
+    const urg = cartes().filter(presse).length;
+    return `<nav class="eb-tabs">${t('jour', '☀️', 'Jour', compte('jour'))}${t('traiter', '📥', 'À traiter', compte('traiter'), urg)}<button type="button" class="eb-tab eb-plume" data-eb="st-nouv" aria-label="Nouvelle note au stylet"><span>✍️</span></button>${t('documents', '📄', 'Docs', '')}${t('plus', '☰', 'Plus', ST() && STYLET.aLire() ? STYLET.aLire() : '')}</nav>`;
+  }
+  function plus() { // tout le reste du bureau, rangé en liste : pro / perso, les notes, les réunions, les décisions, les projets, le suivi
+    const f = filtre(), C = data.a_valider || [], nPro = C.filter(pro).length;
+    const seg = (k, t) => `<button type="button" class="${f === k ? 'on ' + k : ''}" data-eb="filtre" data-id="${k}">${t}</button>`;
+    return `<section class="eb-liste eb-plus"><div class="eb-liste-c"><div class="eb-plus-z"><div class="eb-seg">${seg('tout', `Tout · ${C.length}`)}${seg('pro', `Pro · ${nPro}`)}${seg('perso', `Perso · ${C.length - nPro}`)}</div>
+${ST() ? `<button type="button" class="eb-nav-l eb-notes-l" data-eb="vue" data-id="notes"><span class="eb-nav-ic">✍️</span><span class="eb-nav-t">Mes notes au stylet</span>${STYLET.nombre() ? `<span class="eb-nb">${STYLET.nombre()}</span>` : ''}</button>` : ''}
+${nav()}<div class="eb-plus-act">${btn('🎙 Valider à la voix', 'voix', '', 'fantome')}${btn('↻ Relire mes mails', 'maj', '', 'fantome')}</div></div></div></section>`;
+  }
+  function dessineTel() {
+    const [ic, t] = titreVue(), cherchable = !['plus', 'notes', 'revue'].includes(vue) && !sel;
+    const garde = document.activeElement && el.contains(document.activeElement) && document.activeElement.id === 'eb-q';
+    el.className = `eb nomade${dessus ? ' dessus' : ''}${vue === 'revue' ? ' large' : ''}${sel ? ' lit' : ''}${vue.startsWith('p:') && !sel ? ' fiche' : ''}`;
+    el.innerHTML = `<header class="eb-haut"><div class="eb-marque"><span>BUREAU NOMADE</span><b>${ic} ${esc(t)}</b></div><div class="eb-haut-d"><button type="button" class="eb-fermer" data-eb="ferme" title="Fermer">✕</button></div>
+${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" id="eb-q" placeholder="Chercher un nom, un sujet…" value="${esc(cherche)}"></label>` : ''}</header>
+<div class="eb-corps">${vue === 'revue' ? '' : liste()}<main class="eb-lecture"></main></div>${barre()}`;
+    if (garde) { const i = el.querySelector('#eb-q'); if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) { /* rien */ } } }
+    lecture();
+  }
+  let largeurAvant = window.innerWidth;
+  addEventListener('resize', () => { const t = window.innerWidth <= 760; if (ouvert() && t !== (largeurAvant <= 760)) dessine(); largeurAvant = window.innerWidth; });
+  async function lisNote(id) { // « Lire ma note » : l'attente à l'écran, puis le texte et les choses à faire
+    lectureNote = id; sel = `st:${id}`; dessine();
+    const p = await STYLET.lit(id); lectureNote = '';
+    if (!p) toast("Je n'ai pas pu lire la note (pas de réseau ?) : réessaie avec « Lire ma note »"); else { fx.ok(); toast(p.actions.length ? `Lue : ${p.actions.length} chose${p.actions.length > 1 ? 's' : ''} à faire` : 'Lue'); }
+    if (ouvert() && sel === `st:${id}`) dessine();
   }
 
   // ---------- ouvrir, fermer ----------
@@ -389,7 +436,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     });
     return best;
   }
-  async function ouvre(v, r, q, pre) {
+  async function ouvre(v, r, q, pre, opts) {
     if (!el) { el = document.createElement('div'); el.id = 'espace-bureau'; document.body.appendChild(el); el.addEventListener('click', clic); el.addEventListener('input', saisie); }
     if (v) { vue = v; sel = null; } else if (!ouvert()) { vue = S.espaceVue || 'jour'; sel = null; }
     if (vue === 'urgent') vue = 'traiter'; // (l'ancienne vue « urgent » : c'est maintenant la première partie de « Tout ce qui t'attend »)
@@ -403,13 +450,14 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     if (!sel && window.innerWidth >= 900 && ['traiter', 'decisions', 'documents'].includes(vue)) { const l = items(); if (l.length) sel = l[0].id; }
     dessine();
     clearInterval(majT); majT = setInterval(rafraichit, 90000);
+    if (opts && opts.lire && ST()) lisNote(opts.lire);
   }
   function ferme() {
-    if (!el) return; el.hidden = true; document.body.classList.remove('eb-ouvert'); clearInterval(majT);
+    if (!el) return; el.hidden = true; dessus = false; el.classList.remove('dessus'); document.body.classList.remove('eb-ouvert'); clearInterval(majT);
     Object.values(pdfs).forEach(p => URL.revokeObjectURL(p.url)); pdfs = {};
   }
   async function rafraichit() {
-    if (!ouvert() || charge) return;
+    if (!ouvert() || charge || (ST() && STYLET.ouvert()) || lectureNote) return;
     const a = document.activeElement; if (a && el.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.value) return; // il écrit : on ne touche à rien
     await charger(); dessine();
   }
@@ -424,9 +472,16 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     const b = ev.target.closest('[data-eb]'); if (!b) return;
     const a = b.dataset.eb, id = b.dataset.id || '';
     if (a === 'ferme') return ferme();
+    if (/^st-/.test(a) && ST()) {
+      if (a === 'st-lire') return lisNote(id);
+      const p = sel && sel.startsWith('st:') ? sel.slice(3) : id;
+      if (await STYLET.clic(a, id || p, el)) { if (a === 'st-suppr') sel = null; if (vue !== 'notes') vue = 'notes'; dessine(); }
+      return;
+    }
     if (a === 'vue') { vue = id; sel = null; S.espaceVue = vue; save(); if (window.innerWidth >= 900 && ['traiter', 'decisions', 'documents'].includes(vue)) { const l = items(); if (l.length) sel = l[0].id; } return dessine(); }
     if (a === 'sel') { sel = id; el.querySelectorAll('.eb-row.on').forEach(r => r.classList.remove('on')); b.classList.add('on'); el.classList.add('lit'); return lecture(); }
     if (a === 'retour') { sel = null; el.classList.remove('lit'); return dessine(); }
+    if (a === 'vue' && tel()) { vue = id; sel = null; S.espaceVue = VUES_TAB.includes(id) ? id : S.espaceVue; save(); dessine(); return; }
     if (a === 'filtre') { S.bureauFiltre = id; save(); sel = null; return dessine(); }
     if (a === 'genre') { actGenre = id; sel = null; return dessine(); }
     if (a === 'reu-ouvre') { vue = 'reunions'; sel = id; S.espaceVue = vue; save(); return dessine(); }
@@ -489,5 +544,11 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
     let i = l.findIndex(x => x.id === sel); i = /ArrowDown|j/.test(ev.key) ? Math.min(l.length - 1, i + 1) : Math.max(0, i - 1);
     ev.preventDefault(); sel = l[i].id; dessine();
   });
+  document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('#btn-bureau')) ouvre(); }); // le 💼 en bas de l'écran d'Atlas
+  // l'icône « Bureau nomade » sur l'écran d'accueil : …/#bureau ouvre le bureau, …/#note ouvre une page blanche
+  addEventListener('load', () => setTimeout(() => {
+    const h = location.hash;
+    if (h === '#bureau' || h === '#note') { dessus = true; ouvre(h === '#note' ? 'notes' : null).then(() => { if (h === '#note' && ST()) STYLET.ouvrePad(); }); }
+  }, 600));
   return { ouvre, ferme, ouvert, vueReunion: () => vue === 'reunions', majReunion, trouveDoc: q => { const d = trouveDoc(q); return d ? titreDoc(d) : ''; } };
 })();

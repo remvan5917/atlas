@@ -405,6 +405,8 @@ ${sec('Ton trading · tes chiffres', '#fcd34d', 'statistiques de ton journal, pa
     return say("D'accord, je la remets dans ton bureau.");
   }
   function route(t, n) {
+    const sty = typeof STYLET !== 'undefined' && STYLET.route(t, n); // les notes au stylet (18/12) : « nouvelle note », « mes notes »
+    if (sty) return sty;
     const reu = typeof REUNION !== 'undefined' && REUNION.route(t, n); // le copilote de réunion : « prends des notes », « note ça : … », « fin de la réunion », « ma fiche de réunion »
     if (reu) return reu;
     if (typeof ESPACE !== 'undefined' && ESPACE.ouvert() && /^(atlas )?(ferme|quitte|sors du|cache|range) (le |mon |l )?(bureau|espace bureau|espace de travail)\b/.test(n)) return () => { ESPACE.ferme(); return say("Je range le bureau."); };
