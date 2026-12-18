@@ -4,13 +4,14 @@
    et repère ce qu'il y a à faire. Rien ne part sans son clic : dans ses tâches datées, copié, ou partagé par lui. */
 const STYLET = (() => {
   const BOITE = 'atlas-stylet', CLE = id => `./__stylet/${encodeURIComponent(id)}.json`;
-  let cache = [], pad = null;
+  let cache = [], pad = null, ecrit = Promise.resolve(); // ecrit : le dernier enregistrement en cours (la liste attend qu'il soit fini)
   const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const quandNote = t => { const d = new Date(t), auj = new Date(); const h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); if (d.toDateString() === auj.toDateString()) return `aujourd'hui, ${h}`; const hier = new Date(Date.now() - 86400000); if (d.toDateString() === hier.toDateString()) return `hier, ${h}`; return `${d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}, ${h}`; };
 
   // ---------- la mémoire du téléphone : une boîte à part dans le stockage de l'appli (Cache Storage, gardée hors ligne ; sw.js ne vide que « atlas-app… ») ----------
   const boite = () => caches.open(BOITE);
   async function charge() {
+    try { await ecrit; } catch (e) { /* rien */ }
     try {
       const b = await boite(), cles = await b.keys();
       cache = (await Promise.all(cles.map(async k => { try { return await (await b.match(k)).json(); } catch (e) { return null; } }))).filter(Boolean).sort((a, b) => b.maj - a.maj);
@@ -19,7 +20,9 @@ const STYLET = (() => {
   }
   async function garde(p) {
     p.maj = Date.now();
-    await (await boite()).put(CLE(p.id), new Response(JSON.stringify(p), { headers: { 'Content-Type': 'application/json' } }));
+    const avant = ecrit, corps = JSON.stringify(p);
+    ecrit = (async () => { try { await avant; } catch (e) { /* rien */ } await (await boite()).put(CLE(p.id), new Response(corps, { headers: { 'Content-Type': 'application/json' } })); })();
+    await ecrit;
     const i = cache.findIndex(x => x.id === p.id); if (i >= 0) cache.splice(i, 1); cache.unshift(p);
   }
   async function supprime(id) { await (await boite()).delete(CLE(id)); cache = cache.filter(x => x.id !== id); }
@@ -145,6 +148,39 @@ const STYLET = (() => {
     addEventListener('resize', taille);
     requestAnimationFrame(() => { taille(); majOutils(); });
   }
+  // ---------- la note en texte (18/12, 3e essai : « ça ne va pas avec le stylet, il faut faire autrement ») ----------
+  // il écrit au stylet DANS LE CLAVIER « écriture manuscrite » du téléphone (Gboard, Samsung…) : la reconnaissance du téléphone est faite pour ça,
+  // le texte arrive au fur et à mesure dans la note. Atlas n'a plus qu'à en tirer les choses à faire.
+  function ouvreTexte(id) {
+    const p = id && une(id) ? une(id) : { id: `n${Date.now()}`, cree: Date.now(), mode: 'texte', traits: [], texte: '', actions: [] };
+    let modif = false, t0 = 0, aideVue = false; try { aideVue = localStorage.getItem('stylet-aide-clavier') === '1'; } catch (e) { /* rien */ }
+    pad = document.createElement('div'); pad.id = 'stylet-pad'; pad.className = 'st-ecrit';
+    pad.innerHTML = `<header class="sp-haut"><button type="button" class="sp-b" data-sp="fini" title="Garder et fermer">←</button><b class="sp-t">${esc(p.titre || 'Nouvelle note')}</b><button type="button" class="sp-b" data-sp="aide" title="Écrire au stylet">?</button></header>
+<div class="st-aide"${aideVue ? ' hidden' : ''}><b>Écrire au stylet :</b> sur le clavier, passe en <b>écriture manuscrite</b> (Gboard : touche ⚙ ou l'icône 🌐 / ✍️ ; à activer une fois dans Gboard → Paramètres → Langues → Français → coche « Écriture manuscrite »). Écris sur le clavier, le texte arrive ici.<button type="button" data-sp="compris">Compris</button></div>
+<textarea id="st-saisie" class="st-saisie" placeholder="Ta note…" autocapitalize="sentences" spellcheck="true" enterkeyhint="enter">${esc(p.texte || '')}</textarea>
+<footer class="sp-pied"><button type="button" class="sp-lire" data-sp="lire">✨ Mes tâches</button><button type="button" class="sp-garder" data-sp="fini">Garder</button></footer>`;
+    document.body.appendChild(pad); document.body.classList.add('stylet-ouvert');
+    const ta = pad.querySelector('#st-saisie');
+    const enregistre = async () => { const v = ta.value.trim(); if (v === (p.texte || '')) return; p.texte = v; p.lue = false; modif = true; if (v) await garde(p); };
+    ta.addEventListener('input', () => { clearTimeout(t0); t0 = setTimeout(enregistre, 800); });
+    async function ferme(lire) {
+      clearTimeout(t0); await enregistre();
+      pad.remove(); pad = null; document.body.classList.remove('stylet-ouvert');
+      if (!p.texte) { if (une(p.id)) await supprime(p.id); return ESPACE.ouvert() ? ESPACE.ouvre('notes') : null; }
+      return ESPACE.ouvre('notes', null, null, `st:${p.id}`, lire ? { lire: p.id } : undefined);
+    }
+    pad.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-sp]'); if (!b) return;
+      const a = b.dataset.sp;
+      if (a === 'fini') return ferme(false);
+      if (a === 'lire') { if (!ta.value.trim()) return toast('Écris d’abord ta note'); return ferme(true); }
+      if (a === 'aide') { const z = pad.querySelector('.st-aide'); z.hidden = !z.hidden; }
+      if (a === 'compris') { pad.querySelector('.st-aide').hidden = true; try { localStorage.setItem('stylet-aide-clavier', '1'); } catch (e) { /* rien */ } ta.focus(); }
+    });
+    requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+  }
+  const enTexte = p => p.mode === 'texte' || !(p.traits || []).length;
+
   // la page en image (fond blanc, sans les lignes) : pour l'aperçu et pour la lecture
   function image(p, largeur = 1400, type = 'image/jpeg') {
     const h = Math.max(0.3, ...p.traits.flatMap(t => t.p.map(q => q[1]))) + 0.06;
@@ -196,8 +232,9 @@ Réponds UNIQUEMENT en JSON : {"titre": "…", "actions": [{"texte": "verbe à l
     try { return JSON.parse(String(t).slice(String(t).indexOf('{'), String(t).lastIndexOf('}') + 1)); } catch (e) { return { titre: '', actions: [] }; }
   }
   async function lit(id) {
-    const p = une(id); if (!p || !p.traits.length) return null;
-    const texte = await recopie(image(p, 1400, 'image/jpeg'));
+    const p = une(id); if (!p) return null;
+    if (enTexte(p) && !(p.texte || '').trim()) return null;
+    const texte = enTexte(p) ? p.texte.trim() : await recopie(image(p, 1400, 'image/jpeg'));
     if (texte === null) return null;
     const d = texte ? await analyse(texte) : { titre: '', actions: [] };
     p.texte = texte;
@@ -209,33 +246,34 @@ Réponds UNIQUEMENT en JSON : {"titre": "…", "actions": [{"texte": "verbe à l
 
   // ---------- dans le bureau : la liste des notes, et la note ouverte ----------
   function liste(sel) {
-    const ligne = p => `<div class="eb-row${sel === `st:${p.id}` ? ' on' : ''}" data-eb="sel" data-id="st:${esc(p.id)}" style="--c:#93c5fd"><img class="st-mini" src="${p.png || ''}" alt=""><div class="eb-row-c">
-<div class="eb-row-1"><b>${esc(p.titre || 'Note pas encore lue')}</b><span>${esc(quandNote(p.cree))}</span></div>
+    const ligne = p => `<div class="eb-row${sel === `st:${p.id}` ? ' on' : ''}" data-eb="sel" data-id="st:${esc(p.id)}" style="--c:#93c5fd">${p.png ? `<img class="st-mini" src="${p.png}" alt="">` : '<div class="st-mini st-mini-t">📝</div>'}<div class="eb-row-c">
+<div class="eb-row-1"><b>${esc(p.titre || (enTexte(p) ? (p.texte || '').split('\n')[0].slice(0, 40) : 'Note pas encore lue'))}</b><span>${esc(quandNote(p.cree))}</span></div>
 <div class="eb-row-2">${esc((p.texte || '').replace(/\s+/g, ' ').slice(0, 90) || 'Touche « Lire ma note » pour la recopier')}</div>
-<div class="eb-row-3">${p.lue ? '<span class="eb-chip vert">✓ lue</span>' : '<span class="eb-chip">à lire</span>'}${(p.actions || []).filter(a => !a.faite).length ? `<span class="eb-chip bleu">${(p.actions || []).filter(a => !a.faite).length} à faire</span>` : ''}${(p.actions || []).some(a => a.faite) ? '<span class="eb-chip vert">dans tes tâches</span>' : ''}</div></div></div>`;
+<div class="eb-row-3">${p.lue ? '<span class="eb-chip vert">✓ tâches repérées</span>' : '<span class="eb-chip">à trier</span>'}${(p.actions || []).filter(a => !a.faite).length ? `<span class="eb-chip bleu">${(p.actions || []).filter(a => !a.faite).length} à faire</span>` : ''}${(p.actions || []).some(a => a.faite) ? '<span class="eb-chip vert">dans tes tâches</span>' : ''}</div></div></div>`;
     return `<section class="eb-liste"><div class="eb-liste-t"><span>✍️</span><b>Mes notes</b><small>${cache.length}</small></div>
 <div class="st-nouv-z"><button type="button" class="st-nouv" data-eb="st-nouv">✍️ Nouvelle note</button></div>
-<div class="eb-liste-c">${cache.map(ligne).join('') || '<div class="eb-vide">Pas encore de note. Touche « Nouvelle note » et écris au stylet : Atlas la recopie et en fait tes tâches.</div>'}</div></section>`;
+<div class="eb-liste-c">${cache.map(ligne).join('') || '<div class="eb-vide">Pas encore de note. Touche « Nouvelle note » et écris au stylet avec le clavier « écriture manuscrite » : Atlas en tire tes tâches.</div>'}</div></section>`;
   }
   function lecture(id, enCours) {
     const p = une(id); if (!p) return '<div class="eb-vide">Cette note n’existe plus.</div>';
     const acts = (p.actions || []).map(a => `<label class="st-act${a.faite ? ' faite' : ''}"><input type="checkbox" data-st-act="${a.k}" ${a.choisie && !a.faite ? 'checked' : ''} ${a.faite ? 'disabled' : ''}><span>${esc(a.texte)}</span><input type="date" data-st-date="${a.k}" value="${esc(a.date || '')}" ${a.faite ? 'disabled' : ''}>${a.faite ? '<em>✓ dans tes tâches</em>' : ''}</label>`).join('');
-    return `<div class="eb-lec st-lec"><div class="eb-lec-t"><b>${esc(p.titre || 'Note')}</b><small>${esc(quandNote(p.cree))}</small></div>
-<img class="st-page" src="${p.png || ''}" alt="La page écrite">
-${enCours ? '<div class="eb-vide st-attente">✨ Je lis ton écriture…</div>' : p.lue && p.illisible ? '<p class="eb-aide">Je n’arrive pas à lire cette page. Écris un peu plus gros (une ligne sur deux aide), puis touche « Relire ».</p>' : p.lue ? `<div class="eb-sous-t">Ce que j’ai lu <small>(tu peux corriger)</small></div><textarea id="st-texte" class="st-texte" rows="${Math.min(14, Math.max(4, (p.texte || '').split('\n').length + 1))}">${esc(p.texte || '')}</textarea>
-${acts ? `<div class="eb-sous-t">À faire</div><div class="st-acts">${acts}</div>` : '<p class="eb-aide">Je n’ai pas vu de chose à faire sur cette page.</p>'}` : '<p class="eb-aide">Pas encore lue. Touche « Lire ma note » : je recopie ton écriture et je repère ce qu’il y a à faire.</p>'}
+    return `<div class="eb-lec st-lec"><div class="eb-lec-t"><b>${esc(p.titre || (enTexte(p) ? (p.texte || '').split('\n')[0].slice(0, 40) : 'Note') || 'Note')}</b><small>${esc(quandNote(p.cree))}</small></div>
+${p.png ? `<img class="st-page" src="${p.png}" alt="La page écrite">` : ''}
+${enCours ? `<div class="eb-vide st-attente">✨ ${enTexte(p) ? 'Je repère ce qu’il y a à faire…' : 'Je lis ton écriture…'}</div>` : p.lue && p.illisible ? '<p class="eb-aide">Je n’arrive pas à lire cette page. Écris un peu plus gros (une ligne sur deux aide), puis touche « Relire ».</p>' : p.lue || enTexte(p) ? `<div class="eb-sous-t">${enTexte(p) ? 'Ta note' : 'Ce que j’ai lu'} <small>(tu peux corriger)</small></div><textarea id="st-texte" class="st-texte" rows="${Math.min(14, Math.max(4, (p.texte || '').split('\n').length + 1))}">${esc(p.texte || '')}</textarea>
+${!p.lue ? '' : acts ? `<div class="eb-sous-t">À faire</div><div class="st-acts">${acts}</div>` : '<p class="eb-aide">Je n’ai pas vu de chose à faire dans cette note.</p>'}` : '<p class="eb-aide">Pas encore lue. Touche « Lire ma note » : je recopie ton écriture et je repère ce qu’il y a à faire.</p>'}
 <div class="st-petits"><button type="button" class="eb-btn" data-eb="st-ecrire" data-id="${esc(p.id)}">✍️ Continuer</button>
 ${p.lue ? `<button type="button" class="eb-btn fantome" data-eb="st-copie" data-id="${esc(p.id)}">Copier</button>${navigator.share ? `<button type="button" class="eb-btn fantome" data-eb="st-partage" data-id="${esc(p.id)}">Partager</button>` : ''}<button type="button" class="eb-btn fantome" data-eb="st-lire" data-id="${esc(p.id)}">Relire</button>` : ''}
 <button type="button" class="eb-btn fantome" data-eb="st-suppr" data-id="${esc(p.id)}">Supprimer</button></div>
-${p.lue && (p.actions || []).some(a => !a.faite) ? `<div class="eb-actions st-principal"><button type="button" class="eb-btn vert" data-eb="st-taches" data-id="${esc(p.id)}">✓ Mettre dans mes tâches</button></div>` : !p.lue && !enCours ? `<div class="eb-actions st-principal"><button type="button" class="eb-btn vert" data-eb="st-lire" data-id="${esc(p.id)}">✨ Lire ma note</button></div>` : ''}</div></div>`;
+${p.lue && (p.actions || []).some(a => !a.faite) ? `<div class="eb-actions st-principal"><button type="button" class="eb-btn vert" data-eb="st-taches" data-id="${esc(p.id)}">✓ Mettre dans mes tâches</button></div>` : !p.lue && !enCours ? `<div class="eb-actions st-principal"><button type="button" class="eb-btn vert" data-eb="st-lire" data-id="${esc(p.id)}">✨ ${enTexte(p) ? 'Tirer mes tâches' : 'Lire ma note'}</button></div>` : ''}</div></div>`;
   }
   // les boutons de la note (appelés par le bureau) → vrai s'il faut redessiner
   async function clic(a, id, el) {
     const p = une(id);
-    if (a === 'st-nouv') { ouvrePad(); return false; }
+    if (a === 'st-nouv') { ouvreTexte(); return false; }
     if (!p) return true;
     const texte = el.querySelector('#st-texte'); if (texte && texte.value.trim() !== (p.texte || '')) { p.texte = texte.value.trim(); await garde(p); }
-    if (a === 'st-ecrire') { ouvrePad(id); return false; }
+    if (a === 'st-sync') { if (texte && enTexte(p)) p.lue = false; return false; }
+    if (a === 'st-ecrire') { if (enTexte(p)) ouvreTexte(id); else ouvrePad(id); return false; }
     if (a === 'st-copie') { try { await navigator.clipboard.writeText(p.texte || ''); toast('Texte copié'); } catch (e) { toast('Je n’ai pas pu copier'); } return false; }
     if (a === 'st-partage') { try { await navigator.share({ title: p.titre || 'Note', text: p.texte || '' }); } catch (e) { /* il a annulé */ } return false; }
     if (a === 'st-suppr') { if (!confirm('Supprimer cette note ?')) return false; await supprime(id); toast('Note supprimée'); return true; }
@@ -246,7 +284,7 @@ ${p.lue && (p.actions || []).some(a => !a.faite) ? `<div class="eb-actions st-pr
       let n = 0;
       for (const x of choix) {
         try {
-          const r = await (await fetch(`${VOIXMAISON.root()}/maison/carnet/taches`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ajoute', item: { id: `st${p.id.slice(-8)}${x.k}`, texte: x.texte, date: x.date || null, fait: false, source: 'note au stylet' } }) })).json();
+          const r = await (await fetch(`${VOIXMAISON.root()}/maison/carnet/taches`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ajoute', item: { id: `st${p.id.slice(-8)}${x.k}`, texte: x.texte, date: x.date || null, fait: false, source: 'note du bureau nomade' } }) })).json();
           if (r && r.ok !== false) { x.faite = true; n++; }
         } catch (e) { break; }
       }
@@ -259,9 +297,9 @@ ${p.lue && (p.actions || []).some(a => !a.faite) ? `<div class="eb-actions st-pr
 
   // ---------- à la voix : « nouvelle note », « prends une note au stylet », « mes notes » ----------
   function route(t, n) {
-    if (/\b(nouvelle note|note au stylet|note manuscrite|ecrire a la main|j ai une note a ecrire|ouvre (une |la )?page (blanche|pour ecrire)|bloc notes?|carnet de notes)\b/.test(n) && !/\b(lis|montre|mes notes)\b/.test(n)) return async () => { await ESPACE.ouvre('notes'); ouvrePad(); return say('La page est à toi. Touche « Lire ma note » quand tu as fini.'); };
+    if (/\b(nouvelle note|note au stylet|note manuscrite|ecrire a la main|j ai une note a ecrire|ouvre (une |la )?page (blanche|pour ecrire)|bloc notes?|carnet de notes)\b/.test(n) && !/\b(lis|montre|mes notes)\b/.test(n)) return async () => { await ESPACE.ouvre('notes'); ouvreTexte(); return say('Écris ta note, puis touche « Mes tâches ».'); };
     if (/\b(mes notes( manuscrites| au stylet)?|montre (moi )?mes notes|ouvre mes notes)\b/.test(n)) return async () => { await ESPACE.ouvre('notes'); return say(cache.length ? `Tes notes : ${cache.length}.` : "Tu n'as pas encore de note. Dis « nouvelle note » pour écrire."); };
     return null;
   }
-  return { charge, liste, lecture, lit, clic, ouvrePad, route, ouvert: () => !!pad, nombre: () => cache.length, aLire: () => cache.filter(p => !p.lue).length };
+  return { charge, liste, lecture, lit, clic, ouvrePad, ouvreTexte, route, ouvert: () => !!pad, nombre: () => cache.length, aLire: () => cache.filter(p => !p.lue).length };
 })();

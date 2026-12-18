@@ -474,6 +474,11 @@ body.cockpit #btn-bureau, body.eb-ouvert #btn-bureau { display: none; }
 .sp-lire { flex: 1; min-height: 52px; border: 0; border-radius: 14px; background: linear-gradient(160deg, #ffcf7a, #f59e0b); color: #1a1206; font: 700 17px system-ui; cursor: pointer; }
 .sp-garder { min-width: 110px; min-height: 52px; border: 0; border-radius: 14px; background: rgba(255, 255, 255, .09); color: #f4ece0; font: 600 16px system-ui; cursor: pointer; }
 body.stylet-ouvert { overflow: hidden; }
+.st-ecrit .st-saisie { flex: 1 1 auto; margin: 0 8px; padding: 16px; border: 0; border-radius: 12px; background: #fffdf6; color: #1e2a4a; font: 20px/1.55 system-ui; resize: none; outline: none; }
+.st-aide { position: relative; margin: 0 8px 8px; padding: 12px 14px; border-radius: 12px; background: rgba(252, 211, 77, .12); border: 1px solid rgba(252, 211, 77, .35); color: #fde68a; font: 14px/1.5 system-ui; }
+.st-aide[hidden] { display: none; } .st-aide b { color: #fff3c4; }
+.st-aide button { display: block; margin-top: 8px; padding: 8px 14px; border: 0; border-radius: 9px; background: #fcd34d; color: #1a1206; font: 700 14px system-ui; }
+.st-mini-t { display: grid; place-items: center; font-size: 24px; background: rgba(147, 197, 253, .12); box-shadow: none; }
 .st-lec .eb-lec-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; } .st-lec .eb-lec-t b { font-size: 18px; } .st-lec .eb-lec-t small { color: rgba(244, 236, 224, .5); }
 .st-petits { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 6px; } .st-petits .eb-btn { flex: 1 1 auto; min-height: 40px; font-size: 13.5px; justify-content: center; }
 #espace-bureau.nomade .st-petits .eb-btn { min-height: 42px; font-size: 14px; flex: 1 1 30%; }

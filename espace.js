@@ -473,7 +473,7 @@ ${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" i
     const a = b.dataset.eb, id = b.dataset.id || '';
     if (a === 'ferme') return ferme();
     if (/^st-/.test(a) && ST()) {
-      if (a === 'st-lire') return lisNote(id);
+      if (a === 'st-lire') { await STYLET.clic('st-sync', id, el); return lisNote(id); }
       const p = sel && sel.startsWith('st:') ? sel.slice(3) : id;
       if (await STYLET.clic(a, id || p, el)) { if (a === 'st-suppr') sel = null; if (vue !== 'notes') vue = 'notes'; dessine(); }
       return;
@@ -548,7 +548,7 @@ ${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" i
   // l'icône « Bureau nomade » sur l'écran d'accueil : …/#bureau ouvre le bureau, …/#note ouvre une page blanche
   addEventListener('load', () => setTimeout(() => {
     const h = location.hash;
-    if (h === '#bureau' || h === '#note') { dessus = true; ouvre(h === '#note' ? 'notes' : null).then(() => { if (h === '#note' && ST()) STYLET.ouvrePad(); }); }
+    if (h === '#bureau' || h === '#note') { dessus = true; ouvre(h === '#note' ? 'notes' : null).then(() => { if (h === '#note' && ST()) STYLET.ouvreTexte(); }); }
   }, 600));
   return { ouvre, ferme, ouvert, vueReunion: () => vue === 'reunions', majReunion, trouveDoc: q => { const d = trouveDoc(q); return d ? titreDoc(d) : ''; } };
 })();
