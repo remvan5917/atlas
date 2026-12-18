@@ -477,7 +477,7 @@ ${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" i
     const b = ev.target.closest('[data-eb]'); if (!b) return;
     const a = b.dataset.eb, id = b.dataset.id || '';
     if (a === 'ferme') return ferme();
-    if (/^fil-/.test(a) && typeof FIL !== 'undefined') { if (await FIL.clic(a, id, el)) dessine(); return; }
+    if (/^fil-/.test(a) && typeof FIL !== 'undefined') { if (await FIL.clic(a, id, el, b.dataset.opt)) dessine(); return; }
     if (/^st-/.test(a) && ST()) {
       if (a === 'st-lire') { await STYLET.clic('st-sync', id, el); return lisNote(id); }
       const p = sel && sel.startsWith('st:') ? sel.slice(3) : id;
