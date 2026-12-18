@@ -484,3 +484,20 @@ body.stylet-ouvert { overflow: hidden; }
 #espace-bureau.nomade .st-petits .eb-btn { min-height: 42px; font-size: 14px; flex: 1 1 30%; }
 @media (max-width: 420px) { .sp-t { visibility: hidden; } .sp-b { width: 40px; } }
 #espace-bureau.nomade .eb-liste-t { display: none; } /* (le titre est déjà en haut) */
+
+/* ---------- le fil avec Atlas (19/12) : ton collègue — l'appeler, te faire rappeler, tes consignes, ses questions, ce qu'il a fait ---------- */
+.fl-c { padding: 12px 14px 24px; }
+.fl-appel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.fl-gros { display: flex; align-items: center; justify-content: center; min-height: 54px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px; background: rgba(255, 255, 255, .06); color: var(--texte); font: 700 15.5px system-ui; text-decoration: none; cursor: pointer; }
+.fl-gros.vert { background: #16a34a; border-color: #16a34a; color: #fff; }
+.fl-mini { grid-column: 1 / -1; margin: 2px 2px 0; font-size: 12.5px; color: rgba(244, 236, 224, .5); line-height: 1.45; }
+.fl-dis { display: flex; gap: 8px; align-items: stretch; margin-bottom: 6px; }
+.fl-dis textarea { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: var(--texte); font: 16px/1.4 system-ui; resize: none; }
+.fl-dis .eb-btn { flex: 0 0 auto; }
+.fl-q { padding: 12px; border-radius: 12px; background: rgba(252, 211, 77, .08); border: 1px solid rgba(252, 211, 77, .3); margin-bottom: 8px; } .fl-q p { margin: 0 0 8px; font-size: 15px; }
+.fl-q-r { display: flex; gap: 6px; } .fl-q-r input { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .25); color: var(--texte); font: 16px system-ui; }
+.fl-cons { position: relative; padding: 11px 48px 11px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); border-left: 3px solid var(--ambre); margin-bottom: 6px; }
+.fl-cons p { margin: 0; font-size: 15px; line-height: 1.45; } .fl-cons small { color: rgba(244, 236, 224, .45); font-size: 12px; }
+.fl-fini { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(134, 239, 172, .4); background: transparent; color: #86efac; font-size: 16px; cursor: pointer; }
+.fl-j { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .05); font-size: 14px; }
+.fl-j span { color: rgba(244, 236, 224, .45); font-size: 12.5px; } .fl-j p { margin: 0 0 3px; } .fl-j p.ok { color: #86efac; } .fl-j p.ko { color: #fca5a5; }

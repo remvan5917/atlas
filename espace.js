@@ -39,6 +39,7 @@ const ESPACE = (() => {
     act = a.status === 'fulfilled' ? (a.value.activite || []).slice().sort((x, y) => y.at - x.at) : act;
     dos = o.status === 'fulfilled' ? o.value : dos;
     if (ST()) await STYLET.charge();
+    if (typeof FIL !== 'undefined') await FIL.charge();
     charge = false;
   }
 
@@ -95,7 +96,7 @@ const ESPACE = (() => {
     return `<nav class="eb-nav">
 <div class="eb-nav-bloc">${VUES_HAUT.map(([v, ic, t]) => lien(v, ic, t, compte(v))).join('')}</div>
 ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bloc">${projets.map(([g, n]) => lien(`p:${g}`, `<i class="eb-pt" style="background:${G[g].c}"></i>`, G[g].n, n, G[g].c)).join('')}</div>` : ''}
-<div class="eb-nav-titre">Suivi</div><div class="eb-nav-bloc">${ST() && !tel() ? lien('notes', '✍️', 'Mes notes au stylet', STYLET.aLire()) : ''}${lien('journal', '📜', "Ce qu'a fait Atlas", compte('journal'))}${lien('revue', '📊', 'Revue de la semaine', '')}${dos && filtre() !== 'perso' ? `<button type="button" class="eb-nav-l" data-eb="dossier"><span class="eb-nav-ic">🧾</span><span class="eb-nav-t">Dossier du cabinet</span><span class="eb-nb ambre">!</span></button>` : ''}</div>
+<div class="eb-nav-titre">Suivi</div><div class="eb-nav-bloc">${typeof FIL !== 'undefined' && !tel() ? lien('fil', '🤝', 'Avec Atlas (ton collègue)', FIL.aLui()) : ''}${ST() && !tel() ? lien('notes', '✍️', 'Mes notes au stylet', STYLET.aLire()) : ''}${lien('journal', '📜', "Ce qu'a fait Atlas", compte('journal'))}${lien('revue', '📊', 'Revue de la semaine', '')}${dos && filtre() !== 'perso' ? `<button type="button" class="eb-nav-l" data-eb="dossier"><span class="eb-nav-ic">🧾</span><span class="eb-nav-t">Dossier du cabinet</span><span class="eb-nb ambre">!</span></button>` : ''}</div>
 <div class="eb-nav-pied">${data.faits_semaine ? `<b>${data.faits_semaine}</b> validé${data.faits_semaine > 1 ? 's' : ''} cette semaine` : ''}${data.en_cours ? '<div class="eb-lit">● je lis tes mails…</div>' : ''}</div></nav>`;
   }
   function ligne(it) {
@@ -135,12 +136,14 @@ ${projets.length ? `<div class="eb-nav-titre">Projets</div><div class="eb-nav-bl
     if (h) return [h[1], h[2]];
     if (vue === 'journal') return ['📜', "Ce qu'a fait Atlas · 14 jours"];
     if (vue === 'notes') return ['✍️', 'Mes notes'];
+    if (vue === 'fil') return ['🤝', 'Avec Atlas'];
     if (vue === 'plus') return ['☰', 'Tout le bureau'];
     if (vue === 'revue') return ['📊', 'La revue de la semaine'];
     const g = B().GROUPES[vue.slice(2)]; return g ? [g.e, g.n] : ['', ''];
   }
   function liste() {
     if (vue === 'notes' && ST()) return STYLET.liste(sel);
+    if (vue === 'fil' && typeof FIL !== 'undefined') return FIL.liste();
     if (vue === 'plus') return plus();
     const l = items(), [ic, t] = titreVue();
     let corps = '', jour = '', sec = '';
@@ -358,6 +361,7 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
       const id = sel.slice(3), y = sel === z.dataset.st ? z.scrollTop : 0;
       z.innerHTML = `<button type="button" class="eb-retour" data-eb="retour">← Mes notes</button>${STYLET.lecture(id, lectureNote === id)}`; z.dataset.st = sel; z.scrollTop = y; return;
     }
+    if (vue === 'fil') { z.innerHTML = `<div class="eb-accueil"><div class="eb-sur">Avec Atlas</div><h2>Ton collègue : tu l'appelles, il te rappelle, et tes consignes pilotent son travail.</h2></div>`; return; }
     if (vue === 'notes' || vue === 'plus') { z.innerHTML = `<div class="eb-accueil"><div class="eb-sur">Bureau nomade</div><h2>Écris au stylet : Atlas recopie ta page et en fait tes tâches.</h2><div class="eb-actions" style="position:static;margin:0;padding:0;background:none"><button type="button" class="eb-btn vert" data-eb="st-nouv">✍️ Nouvelle note</button></div></div>`; return; }
     const it = items().find(i => i.id === sel) || extra[sel];
     if (!it) { z.innerHTML = vue.startsWith('p:') ? tableauProjet(vue.slice(2)) : accueil(); z.scrollTop = 0; return; }
@@ -391,11 +395,12 @@ ${d.contexte ? `<div class="eb-bloc"><h4>Le contexte</h4><p class="pre">${esc(d.
   }
 
   // ---------- au téléphone : le bureau nomade (18/12) — une chose à la fois, tout sous le pouce, la plume au milieu ----------
-  const VUES_TAB = ['jour', 'traiter', 'documents'];
+  const VUES_TAB = ['fil', 'traiter', 'jour'];
   function barre() {
     const t = (v, ic, txt, n, rouge) => `<button type="button" class="eb-tab${vue === v || (v === 'plus' && !VUES_TAB.includes(vue)) ? ' on' : ''}" data-eb="vue" data-id="${v}"><span>${ic}</span><small>${txt}</small>${n ? `<i${rouge ? ' class="rouge"' : ''}>${n}</i>` : ''}</button>`;
     const urg = cartes().filter(presse).length;
-    return `<nav class="eb-tabs">${t('jour', '☀️', 'Jour', compte('jour'))}${t('traiter', '📥', 'À traiter', compte('traiter'), urg)}<button type="button" class="eb-tab eb-plume" data-eb="st-nouv" aria-label="Nouvelle note au stylet"><span>✍️</span></button>${t('documents', '📄', 'Docs', '')}${t('plus', '☰', 'Plus', ST() && STYLET.aLire() ? STYLET.aLire() : '')}</nav>`;
+    const q = typeof FIL !== 'undefined' ? FIL.aLui() : 0;
+    return `<nav class="eb-tabs">${t('fil', '🤝', 'Atlas', q, q)}${t('traiter', '📥', 'À traiter', compte('traiter'), urg)}<button type="button" class="eb-tab eb-plume" data-eb="st-nouv" aria-label="Nouvelle note"><span>✍️</span></button>${t('jour', '☀️', 'Jour', compte('jour'))}${t('plus', '☰', 'Plus', ST() && STYLET.aLire() ? STYLET.aLire() : '')}</nav>`;
   }
   function plus() { // tout le reste du bureau, rangé en liste : pro / perso, les notes, les réunions, les décisions, les projets, le suivi
     const f = filtre(), C = data.a_valider || [], nPro = C.filter(pro).length;
@@ -405,7 +410,7 @@ ${ST() ? `<button type="button" class="eb-nav-l eb-notes-l" data-eb="vue" data-i
 ${nav()}<div class="eb-plus-act">${btn('🎙 Valider à la voix', 'voix', '', 'fantome')}${btn('↻ Relire mes mails', 'maj', '', 'fantome')}</div></div></div></section>`;
   }
   function dessineTel() {
-    const [ic, t] = titreVue(), cherchable = !['plus', 'notes', 'revue'].includes(vue) && !sel;
+    const [ic, t] = titreVue(), cherchable = !['plus', 'notes', 'revue', 'fil'].includes(vue) && !sel;
     const garde = document.activeElement && el.contains(document.activeElement) && document.activeElement.id === 'eb-q';
     el.className = `eb nomade${dessus ? ' dessus' : ''}${vue === 'revue' ? ' large' : ''}${sel ? ' lit' : ''}${vue.startsWith('p:') && !sel ? ' fiche' : ''}`;
     el.innerHTML = `<header class="eb-haut"><div class="eb-marque"><span>BUREAU NOMADE</span><b>${ic} ${esc(t)}</b></div><div class="eb-haut-d"><button type="button" class="eb-fermer" data-eb="ferme" title="Fermer">✕</button></div>
@@ -438,7 +443,7 @@ ${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" i
   }
   async function ouvre(v, r, q, pre, opts) {
     if (!el) { el = document.createElement('div'); el.id = 'espace-bureau'; document.body.appendChild(el); el.addEventListener('click', clic); el.addEventListener('input', saisie); }
-    if (v) { vue = v; sel = null; } else if (!ouvert()) { vue = S.espaceVue || 'jour'; sel = null; }
+    if (v) { vue = v; sel = null; } else if (!ouvert()) { vue = S.espaceVue || (tel() ? 'fil' : 'jour'); sel = null; }
     if (vue === 'urgent') vue = 'traiter'; // (l'ancienne vue « urgent » : c'est maintenant la première partie de « Tout ce qui t'attend »)
     S.espaceVue = vue; save();
     el.hidden = false; document.body.classList.add('eb-ouvert');
@@ -472,6 +477,7 @@ ${cherchable ? `<label class="eb-cherche"><span>⌕</span><input type="search" i
     const b = ev.target.closest('[data-eb]'); if (!b) return;
     const a = b.dataset.eb, id = b.dataset.id || '';
     if (a === 'ferme') return ferme();
+    if (/^fil-/.test(a) && typeof FIL !== 'undefined') { if (await FIL.clic(a, id, el)) dessine(); return; }
     if (/^st-/.test(a) && ST()) {
       if (a === 'st-lire') { await STYLET.clic('st-sync', id, el); return lisNote(id); }
       const p = sel && sel.startsWith('st:') ? sel.slice(3) : id;
