@@ -27,7 +27,7 @@ const STYLET = (() => {
 
   // ---------- la page : écrire ----------
   // les traits sont gardés en coordonnées relatives à la largeur de la page (x/L, y/L) : la page se redessine à toutes les tailles
-  const ENCRES = [['#1e2a4a', 'Bleu nuit'], ['#111111', 'Noir'], ['#b91c1c', 'Rouge']], EPAIS = [1.6, 2.6, 4.2];
+  const ENCRES = [['#1e2a4a', 'Bleu nuit'], ['#111111', 'Noir'], ['#b91c1c', 'Rouge']], EPAIS = [2.2, 3.2, 4.8];
   function ouvrePad(id) {
     const p = id && une(id) ? JSON.parse(JSON.stringify(une(id))) : { id: `n${Date.now()}`, cree: Date.now(), traits: [], texte: '', actions: [] };
     let encre = +(localStorage.getItem('stylet-encre') || 0) || 0, ep = +(localStorage.getItem('stylet-ep') || 1), gomme = false, refaire = [], stylo = false, actif = null, L = 1, modif = false;
@@ -43,7 +43,7 @@ const STYLET = (() => {
 <div class="sp-feuille"><canvas></canvas></div>
 <footer class="sp-pied"><button type="button" class="sp-lire" data-sp="lire">✨ Lire ma note</button><button type="button" class="sp-garder" data-sp="fini">Garder</button></footer>`;
     document.body.appendChild(pad); document.body.classList.add('stylet-ouvert');
-    const cv = pad.querySelector('canvas'), cx = cv.getContext('2d'), feuille = pad.querySelector('.sp-feuille');
+    const cv = pad.querySelector('canvas'), cx = cv.getContext('2d', { desynchronized: true }), feuille = pad.querySelector('.sp-feuille');
     const majOutils = () => {
       pad.querySelector('.sp-pastille').style.background = ENCRES[encre][0];
       pad.querySelector('.sp-trait').style.height = `${EPAIS[ep] + 1}px`; pad.querySelector('.sp-trait').style.background = ENCRES[encre][0];
@@ -55,19 +55,29 @@ const STYLET = (() => {
       cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); cv.style.width = `${r.width}px`; cv.style.height = `${r.height}px`;
       cx.setTransform(dpr, 0, 0, dpr, 0, 0); L = r.width; redessine();
     }
-    function trace(t, c = cx, l = L) { // un trait lissé (courbes entre les milieux), épaisseur selon l'appui
+    // (18/12, 1er essai de Rémy : « pas précis, ça n'écrit pas bien ») — le trait entier en un seul chemin lissé, jusqu'au dernier point ;
+    // pendant l'écriture, seulement le petit bout nouveau (du dernier milieu au nouveau milieu), et le trait complet redessiné au lever du stylet
+    const larg = (t, q, l) => t.w * (0.6 + 0.8 * q[2]) * Math.max(0.85, Math.min(1, l / 400));
+    const mil = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    function trace(t, c = cx, l = L) {
       const pts = t.p; if (!pts.length) return;
       c.strokeStyle = t.c; c.fillStyle = t.c; c.lineCap = 'round'; c.lineJoin = 'round';
-      if (pts.length === 1) { c.beginPath(); c.arc(pts[0][0] * l, pts[0][1] * l, t.w * (0.6 + 0.8 * pts[0][2]) / 2, 0, 7); c.fill(); return; }
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i], m0 = i > 1 ? [(pts[i - 2][0] + a[0]) / 2, (pts[i - 2][1] + a[1]) / 2] : a, m1 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        c.lineWidth = t.w * (0.6 + 0.8 * b[2]) * (l / 400 > 1 ? 1 : Math.max(0.75, l / 400));
-        c.beginPath(); c.moveTo(m0[0] * l, m0[1] * l); c.quadraticCurveTo(a[0] * l, a[1] * l, m1[0] * l, m1[1] * l); c.stroke();
-      }
+      if (pts.length === 1) { c.beginPath(); c.arc(pts[0][0] * l, pts[0][1] * l, larg(t, pts[0], l) / 2, 0, 7); c.fill(); return; }
+      c.lineWidth = larg(t, pts[Math.floor(pts.length / 2)], l);
+      c.beginPath(); c.moveTo(pts[0][0] * l, pts[0][1] * l);
+      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], m = mil(a, pts[i]); c.quadraticCurveTo(a[0] * l, a[1] * l, m[0] * l, m[1] * l); }
+      const z = pts[pts.length - 1]; c.lineTo(z[0] * l, z[1] * l); c.stroke();
+    }
+    function bout(t) { // le petit bout nouveau, pendant qu'il écrit
+      const pts = t.p, n = pts.length; if (n < 2) return;
+      const a = pts[n - 2], m = mil(a, pts[n - 1]), de = t.m || pts[0];
+      cx.strokeStyle = t.c; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.lineWidth = larg(t, pts[n - 1], L);
+      cx.beginPath(); cx.moveTo(de[0] * L, de[1] * L); cx.quadraticCurveTo(a[0] * L, a[1] * L, m[0] * L, m[1] * L); cx.stroke();
+      t.m = m;
     }
     function redessine() { cx.clearRect(0, 0, cv.width, cv.height); p.traits.forEach(t => trace(t)); }
     const pos = ev => { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / L, (ev.clientY - r.top) / L, ev.pointerType === 'pen' ? (ev.pressure || 0.5) : 0.5]; };
-    const paume = ev => ev.pointerType === 'touch' && (stylo || (ev.width && ev.width > 38) || !ev.isPrimary); // un vrai stylet vu : les doigts ne tracent plus ; une grosse surface = la paume
+    const paume = ev => ev.pointerType === 'touch' && (stylo || (ev.width && ev.width > 70) || !ev.isPrimary); // un vrai stylet vu : les doigts ne tracent plus ; une très grosse surface = la paume (un stylet à embout caoutchouc fait jusqu'à ~40 px)
     function gommeA(pt) {
       const d = 14 / L, avant = p.traits.length;
       p.traits = p.traits.filter(t => !t.p.some(q => Math.abs(q[0] - pt[0]) < d && Math.abs(q[1] - pt[1]) < d));
@@ -90,15 +100,15 @@ const STYLET = (() => {
         const pt = pos(e);
         if (actif.gomme) { gommeA(pt); continue; }
         const pts = actif.t.p, der = pts[pts.length - 1];
-        if (Math.hypot(pt[0] - der[0], pt[1] - der[1]) * L < 0.8) continue;
-        pts.push(pt);
-        const n = pts.length; trace({ c: actif.t.c, w: actif.t.w, p: pts.slice(Math.max(0, n - 3)) });
+        const lis = [der[0] + 0.6 * (pt[0] - der[0]), der[1] + 0.6 * (pt[1] - der[1]), pt[2]]; // un léger lissage : l'embout d'un stylet passif tremble de quelques pixels
+        if (Math.hypot(lis[0] - der[0], lis[1] - der[1]) * L < 0.6) continue;
+        pts.push(lis); bout(actif.t);
       }
     });
     const fin = ev => {
       if (!actif || ev.pointerId !== actif.id) return;
-      if (!actif.gomme) { p.traits.push(actif.t); refaire = []; modif = true; }
-      actif = null; majOutils();
+      if (!actif.gomme) { const pt = pos(ev), t = actif.t, z = t.p[t.p.length - 1]; if (t.p.length > 1 && Math.hypot(pt[0] - z[0], pt[1] - z[1]) * L > 0.6) t.p.push(pt); delete t.m; p.traits.push(t); refaire = []; modif = true; }
+      actif = null; redessine(); majOutils();
     };
     cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin);
     feuille.addEventListener('touchmove', ev => ev.preventDefault(), { passive: false }); // la page ne défile ni ne zoome pendant qu'il écrit

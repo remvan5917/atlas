@@ -468,7 +468,7 @@ body.cockpit #btn-bureau, body.eb-ouvert #btn-bureau { display: none; }
 .sp-b.on { background: #fcd34d; color: #1a1206; } .sp-b:disabled { opacity: .3; }
 .sp-pastille { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #f4ece0; } .sp-trait { width: 22px; border-radius: 3px; }
 .sp-feuille { position: relative; flex: 1 1 auto; margin: 0 8px; border-radius: 10px; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none;
-  background: repeating-linear-gradient(180deg, transparent 0 33px, rgba(37, 99, 235, .16) 33px 34px), linear-gradient(90deg, transparent 0 38px, rgba(220, 38, 38, .22) 38px 39px, transparent 39px), #fffdf6; }
+  background: repeating-linear-gradient(180deg, transparent 0 45px, rgba(37, 99, 235, .16) 45px 46px), linear-gradient(90deg, transparent 0 38px, rgba(220, 38, 38, .22) 38px 39px, transparent 39px), #fffdf6; }
 .sp-feuille canvas { position: absolute; inset: 0; touch-action: none; }
 .sp-pied { display: flex; gap: 8px; padding: 10px 8px 8px; }
 .sp-lire { flex: 1; min-height: 52px; border: 0; border-radius: 14px; background: linear-gradient(160deg, #ffcf7a, #f59e0b); color: #1a1206; font: 700 17px system-ui; cursor: pointer; }
