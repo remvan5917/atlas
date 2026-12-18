@@ -43,7 +43,7 @@ const STYLET = (() => {
 <div class="sp-feuille"><canvas></canvas></div>
 <footer class="sp-pied"><button type="button" class="sp-lire" data-sp="lire">✨ Lire ma note</button><button type="button" class="sp-garder" data-sp="fini">Garder</button></footer>`;
     document.body.appendChild(pad); document.body.classList.add('stylet-ouvert');
-    const cv = pad.querySelector('canvas'), cx = cv.getContext('2d', { desynchronized: true }), feuille = pad.querySelector('.sp-feuille');
+    const cv = pad.querySelector('canvas'), cx = cv.getContext('2d'), feuille = pad.querySelector('.sp-feuille');
     const majOutils = () => {
       pad.querySelector('.sp-pastille').style.background = ENCRES[encre][0];
       pad.querySelector('.sp-trait').style.height = `${EPAIS[ep] + 1}px`; pad.querySelector('.sp-trait').style.background = ENCRES[encre][0];
@@ -77,7 +77,11 @@ const STYLET = (() => {
     }
     function redessine() { cx.clearRect(0, 0, cv.width, cv.height); p.traits.forEach(t => trace(t)); }
     const pos = ev => { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / L, (ev.clientY - r.top) / L, ev.pointerType === 'pen' ? (ev.pressure || 0.5) : 0.5]; };
-    const paume = ev => ev.pointerType === 'touch' && (stylo || (ev.width && ev.width > 70) || !ev.isPrimary); // un vrai stylet vu : les doigts ne tracent plus ; une très grosse surface = la paume (un stylet à embout caoutchouc fait jusqu'à ~40 px)
+    // la paume (18/12, 2e essai : des lettres entières manquaient) : la main posée sur l'écran touchait AVANT le stylet, devenait le contact « principal »,
+    // et le stylet était ignoré tant que la main restait posée. Maintenant : une grande surface de contact = la paume, jamais un trait ;
+    // et si un contact plus fin arrive pendant un trait qui commence à peine (ou plus large que lui), c'est lui le stylet : on lui donne la main.
+    const surf = ev => Math.max(ev.width || 0, ev.height || 0);
+    const paume = ev => ev.pointerType === 'touch' && (stylo || surf(ev) > 44);
     function gommeA(pt) {
       const d = 14 / L, avant = p.traits.length;
       p.traits = p.traits.filter(t => !t.p.some(q => Math.abs(q[0] - pt[0]) < d && Math.abs(q[1] - pt[1]) < d));
@@ -85,11 +89,16 @@ const STYLET = (() => {
     }
     cv.addEventListener('pointerdown', ev => {
       if (ev.pointerType === 'pen') stylo = true;
-      if (paume(ev) || actif) return;
+      if (paume(ev)) return;
+      if (actif) {
+        const fin_ = !actif.gomme && actif.touch && (surf(ev) && actif.surf ? surf(ev) < actif.surf - 6 : false) || (!actif.gomme && actif.touch && actif.t.p.length < 4);
+        if (!fin_) return;
+        actif = null; redessine(); // le trait précédent était la main : effacé
+      }
       ev.preventDefault(); try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* rien */ }
       const pt = pos(ev);
       if (gomme) { actif = { id: ev.pointerId, gomme: true }; gommeA(pt); return; }
-      actif = { id: ev.pointerId, t: { c: ENCRES[encre][0], w: EPAIS[ep], p: [pt] } };
+      actif = { id: ev.pointerId, touch: ev.pointerType === 'touch', surf: surf(ev), t: { c: ENCRES[encre][0], w: EPAIS[ep], p: [pt] } };
       trace(actif.t);
     });
     cv.addEventListener('pointermove', ev => {
@@ -100,7 +109,7 @@ const STYLET = (() => {
         const pt = pos(e);
         if (actif.gomme) { gommeA(pt); continue; }
         const pts = actif.t.p, der = pts[pts.length - 1];
-        const lis = [der[0] + 0.6 * (pt[0] - der[0]), der[1] + 0.6 * (pt[1] - der[1]), pt[2]]; // un léger lissage : l'embout d'un stylet passif tremble de quelques pixels
+        const lis = [der[0] + 0.75 * (pt[0] - der[0]), der[1] + 0.75 * (pt[1] - der[1]), pt[2]]; // un léger lissage : l'embout d'un stylet passif tremble de quelques pixels
         if (Math.hypot(lis[0] - der[0], lis[1] - der[1]) * L < 0.6) continue;
         pts.push(lis); bout(actif.t);
       }
