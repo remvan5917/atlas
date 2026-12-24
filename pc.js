@@ -40,7 +40,7 @@ const PC = (() => {
     if (!bouton) {
       bouton = document.createElement('button'); bouton.type = 'button'; bouton.id = 'radio-stop';
       bouton.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;padding:14px 26px;border:1px solid #38bdf8;border-radius:999px;background:rgba(4,18,31,.92);color:#e0f2fe;font:600 16px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 0 24px rgba(56,189,248,.35);cursor:pointer';
-      bouton.addEventListener('click', e => { e.stopPropagation(); radioStop(); });
+      bouton.addEventListener('click', e => { e.stopPropagation(); noteRadio('le bouton Arrêter'); radioStop(); });
       document.body.appendChild(bouton);
     }
     const t = `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="2" fill="#f87171"/></svg><span>Arrêter · ${esc(lecteurNom)}</span>`;
@@ -53,6 +53,8 @@ const PC = (() => {
   // (22/11 : « il éteint tout le temps la radio quand je la lance ») — la tablette mettait le flux en pause quand le micro se rouvrait,
   // ou le flux se coupait sur un raté de réseau, et rien ne le relançait. Tant qu'il n'a pas demandé l'arrêt, la radio reprend toute seule.
   let radioVoulue = null, relances = 0;
+  // chaque arrêt de la radio, avec sa raison, part dans le rapport de la maison (pour comprendre un arrêt sans voir la tablette)
+  function noteRadio(raison) { try { window.__noteErreur && window.__noteErreur(`radio : ${lecteurNom || 'la radio'} arrêtée — ${raison} — ${new Date().toLocaleTimeString('fr-FR')}`, ''); } catch (e) { /* rien */ } }
   async function radioJoue(src, nom, reprise = false) {
     if (lecteur) { const l = lecteur; lecteur = null; l.pause(); }
     const a = new Audio(src + (reprise ? (src.includes('?') ? '&' : '?') + 'r=' + Date.now() : '')); a.preload = 'none'; a.volume = reprise ? lecteurVol * 0.5 : 0.15;
@@ -61,11 +63,12 @@ const PC = (() => {
     try { await a.play(); } catch (e) { if (lecteur === a) { lecteur = null; if (!reprise) { radioVoulue = null; return say(`${nom} ne passe pas.`); } relance(a, 'lecture refusée'); } return; }
     const coupe = quoi => () => { if (lecteur === a) relance(a, quoi); };
     a.onerror = coupe('erreur du flux'); a.onended = coupe('fin du flux'); a.onstalled = () => setTimeout(() => { if (lecteur === a && a.readyState < 3) relance(a, 'flux bloqué'); }, 8000); // (un « stalled » passager au démarrage : on attend de voir)
+    a.onplaying = () => { clearTimeout(a._bon); a._bon = setTimeout(() => { if (lecteur === a && !a.paused) relances = 0; }, 60000); }; // (24/12) une minute de son propre : les ratés passés sont oubliés (avant, 8 ratés sur la journée et elle s'arrêtait pour de bon)
     a.onpause = () => { if (lecteur !== a || !radioVoulue) return; setTimeout(() => { if (lecteur === a && a.paused && radioVoulue) { a.play().catch(() => relance(a, 'pause imposée')); } }, 1500); }; // une pause qu'il n'a pas demandée : on relance
   }
   function relance(a, quoi) {
     if (!radioVoulue || (lecteur && lecteur !== a)) return;
-    if (relances++ >= 8) { try { window.__noteErreur && window.__noteErreur(`radio : ${radioVoulue.nom} coupée 8 fois (${quoi}), abandon`, ''); } catch (e) { /* rien */ } radioVoulue = null; lecteur = null; majBouton(); return; }
+    if (relances++ >= 12) { try { window.__noteErreur && window.__noteErreur(`radio : ${radioVoulue.nom} coupée 12 fois de suite (${quoi}), abandon`, ''); } catch (e) { /* rien */ } radioVoulue = null; lecteur = null; majBouton(); return; }
     const v = radioVoulue; setTimeout(() => { if (radioVoulue === v) radioJoue(v.src, v.nom, true); }, Math.min(15000, 1500 * relances));
   }
   function lecteurSon(o) {
@@ -89,7 +92,7 @@ const PC = (() => {
   async function musique(quoi) {
     if (radioPC && (quoi === 'pause' || quoi === 'stop')) radioPC = false;
     if (lecteur) { // la radio d'ici
-      if (quoi === 'pause' || quoi === 'stop' || (quoi === 'bascule' && !lecteur.paused)) { radioVoulue = null; lecteur.pause(); fx.ok(); return quoi === 'stop' ? (lecteur = null, say(`${lecteurNom} : arrêtée.`)) : say('Pause.'); }
+      if (quoi === 'pause' || quoi === 'stop' || (quoi === 'bascule' && !lecteur.paused)) { noteRadio(`musique ${quoi}`); radioVoulue = null; lecteur.pause(); fx.ok(); return quoi === 'stop' ? (lecteur = null, say(`${lecteurNom} : arrêtée.`)) : say('Pause.'); }
       if (quoi === 'lecture' || quoi === 'bascule') { radioVoulue = radioVoulue || { src: lecteur.src.replace(/[?&]r=\d+$/, ''), nom: lecteurNom }; try { await lecteur.play(); } catch (e) { /* rien */ } fx.ok(); return say(`${lecteurNom}.`); }
       if (quoi === 'quoi') return say(`${lecteurNom}, ici.`);
     }
@@ -265,7 +268,7 @@ const PC = (() => {
     const r = await chercheRadio(q);
     if (!r) return say(`Je ne trouve pas la radio « ${q} ». Dis-moi son nom exact, par exemple « mets Skyrock ».`);
     if (surPC || !ici()) { // sur l'ordinateur (ou demandée depuis le téléphone « sur le PC ») : ses haut-parleurs la jouent, même page fermée
-      if (lecteur && surPC) { radioVoulue = null; lecteur.pause(); lecteur = null; majBouton(); }
+      if (lecteur && surPC) { noteRadio("la musique demandée sur l’ordinateur"); radioVoulue = null; lecteur.pause(); lecteur = null; majBouton(); }
       let x; try { x = await pc({ action: 'radio', id: r.id, nom: r.nom }); } catch (e) { return injoignable(); }
       if (!x.ok) return say(`${r.nom} ne passe pas.`);
       radioPC = true; fx.ok(); return say(`${r.nom}, sur l'ordi.`);
@@ -279,7 +282,7 @@ const PC = (() => {
     .replace(/\b(s il te plait|stp|sur (la )?tablette|sur (le )?telephone|sur (le )?pc|sur l ordi(nateur)?|dans le bureau|ici|maintenant|s il vous plait)\b/g, '').replace(/\b(la|une|de la|sur la)? ?(station de )?radio\b/g, '').replace(/\s+/g, ' ').trim();
   async function radio(cle, nom, surPC) {
     if (ici() && !surPC) return radioIci(cle, nom); // ici : la tablette (et sa sono), le téléphone — sauf « sur le PC »
-    if (lecteur && surPC) { radioVoulue = null; lecteur.pause(); lecteur = null; majBouton(); }
+    if (lecteur && surPC) { noteRadio("la musique demandée sur l’ordinateur"); radioVoulue = null; lecteur.pause(); lecteur = null; majBouton(); }
     let r; try { r = await pc({ action: 'radio', cle }); } catch (e) { return injoignable(); }
     if (!r.ok) return say(`${nom} ne passe pas.`);
     radioPC = true; // la radio de l'ordi : il ne prend pas ses voix pour des ordres
@@ -517,5 +520,5 @@ const PC = (() => {
     return null;
   }
   const estRadio = n => !!(RADIOS.find(([re]) => re.test(n)) || nomRadio(n) || /\bradio\b/.test(n));
-  return { route, estRadio, _charge: charge, radioIci: () => !!(lecteur && !lecteur.paused) || radioPC, radioCoupe: () => radioStop(), radioBaisse: ms => { baisseJusqua = Date.now() + ms; } };
+  return { route, estRadio, _charge: charge, radioIci: () => !!(lecteur && !lecteur.paused) || radioPC, radioCoupe: raison => { noteRadio(raison || 'ordre'); return radioStop(); }, radioBaisse: ms => { baisseJusqua = Date.now() + ms; } };
 })();

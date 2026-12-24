@@ -774,7 +774,7 @@ async function handleBrut(text) {
   if (/\b(test|teste|tester|essai) (du |le |de |un )?(larsen|larcene|larsene)\b/.test(n)) return testLarsen();
   if (/\b(active|desactive|coupe|enleve|remets|allume|eteins) (l )?anti ?echo\b/.test(n)) { const on = /\b(active|remets|allume)\b/.test(n); S.settings.micAEC = on; save(); await say(on ? "Anti-écho activé. Je relance mes oreilles." : "Anti-écho coupé : plus de larsen sur la sono. Je relance mes oreilles."); setTimeout(() => location.reload(), 600); return; }
   if (/^(ouvre|affiche|montre|ouvrir) (les |tes |mes )?(reglages|parametres)$|^(reglages|parametres)$/.test(n)) { ouvreReglages(); return say('Réglages ouverts.'); }
-  if (R.stop.test(n) && !voice.occupe() && typeof PC !== 'undefined' && PC.radioIci && PC.radioIci()) return PC.radioCoupe(); // « stop » : la radio d'ici s'arrête
+  if (R.stop.test(n) && !voice.occupe() && typeof PC !== 'undefined' && PC.radioIci && PC.radioIci()) return PC.radioCoupe(`« ${String(text || n).slice(0, 60)} » avec son nom`); // « stop » : la radio d'ici s'arrête
   if (R.stop.test(n) && !/\b(la radio|france ?info|france inter|fip|les infos)\b/.test(n)) { if (typeof PROACTIF !== 'undefined' && PROACTIF.vide) PROACTIF.vide('alerte'); voice.stop(); hideBoard(); dlg.state = 'standby'; face.set('idle'); return; } // « arrête la radio » : la radio de l'ordinateur (pc.js)
   if (/^(quelle heure (est il|il est|est ce)|il est quelle heure|c est quelle heure|t as l heure|tu as l heure|l heure)$/.test(n)) { const d = new Date(); return say(`Il est ${d.getHours()} h ${d.getMinutes() ? deux2(d.getMinutes()) : ''}.`.replace(' h .', ' heures.')); }
   if (/^(on est quel jour|quel jour (sommes nous|on est|est on|nous sommes)|c est quel jour|quelle est la date|on est le combien|quelle date (on est|sommes nous))$/.test(n)) return say(`Nous sommes ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`);
@@ -1124,7 +1124,7 @@ async function vie() {
     if (dlg.state === 'off' || voice.endormi) { await wait(500); continue; }
     const talk = dlg.state === 'talk', conv = S.settings.conversation !== false;
     // en mode conversation, il écoute la pièce avec les oreilles de la maison (le son ne sort pas de la maison)
-    const r0 = await hear({ maxWait: talk ? 25000 : 60000, cheap: conv || !talk, prompt: talk ? '' : typeof PC !== 'undefined' && PC.radioIci && PC.radioIci() ? 'Atlas. Stop. Arrête la radio.' : 'Atlas. Shadow.' });
+    const r0 = await hear({ maxWait: talk ? 25000 : 60000, cheap: conv || !talk, prompt: talk ? '' : typeof PC !== 'undefined' && PC.radioIci && PC.radioIci() ? 'Atlas.' : 'Atlas. Shadow.' }); // (24/12 : « il arrête la radio seul ») la consigne « Stop. Arrête la radio. » donnée à la transcription lui faisait écrire « Stop. » sur la musique
     if (r0 === null || voice.endormi) continue; // un autre Atlas a pris la main pendant qu'il écoutait
     // les bruits que la transcription écrit entre étoiles ou crochets (« *Bruit de porte* », « [Musique] ») ne sont pas des phrases
     const r = typeof r0 === 'string' ? r0.replace(/\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|♪+/g, ' ').replace(/\s+/g, ' ').trim() : r0;
@@ -1154,9 +1154,11 @@ async function vie() {
     // la radio joue ici : les voix de la radio ne sont pas pour lui — seulement son nom, ou les ordres de la radio elle-même
     if (!appele && typeof PC !== 'undefined' && PC.radioIci && PC.radioIci()) {
       const lui = !!dlg.qui && !/^invité/.test(dlg.qui); // sa voix à lui (la radio, elle, n'est pas reconnue)
-      // « stop », « arrête », « coupe la radio »… : de sa voix, même noyé dans la radio ; d'une voix inconnue, seulement l'ordre court et net
-      if (lui && n.split(' ').length <= 6 && (/\b(stop|stoppe|stopper|arrete|arretez|arreter|coupe|couper|eteins|eteindre|tais toi|chut|silence|ca suffit|assez)\b/.test(n) || /^(shadow ?)+$/.test(n)) // (22/11 : un « arrête » dans une chanson, pris pour sa voix, coupait la radio : un ordre court seulement)
-        || /^(stop|arrete|coupe|eteins|chut|silence)( (la radio|tout|ca|le son))?$/.test(n) || /\b(arrete|coupe|eteins|stop) (la radio|france ?info|france inter|fip)\b/.test(n)) { journal(r, dlg.qui, 'la radio : il l\'arrête'); await PC.radioCoupe(); continue; }
+      // (24/12 : « il arrête la radio seul ») — la musique transcrite donnait des « Stop. », « Silence. », « Arrête. » : sans son nom, la radio ne s'arrête
+      // que sur un ordre qui la nomme (« arrête la radio », « coupe FIP »), ou un « stop » court reconnu à SA voix par le modèle de l'ordinateur
+      const nomme = n.split(' ').length <= 6 && /\b(arrete|arreter|arretez|coupe|couper|eteins|eteindre|stop|stoppe) (la radio|la musique|le son|france ?info|france inter|france culture|fip|les infos|nostalgie|rtl|nrj|rmc)\b/.test(n);
+      const court = lui && dlg.quiPC && /^(stop|stoppe|arrete|coupe|eteins|ca suffit)( (la radio|tout|ca|le son))?$/.test(n);
+      if (nomme || court) { journal(r, dlg.qui, 'la radio : il l\'arrête'); await PC.radioCoupe(`ordre entendu « ${String(r).slice(0, 60)} » (${dlg.qui || 'voix inconnue'})`); continue; }
       if (!/^(pause|reprends|baisse le son|monte le son|moins fort|plus fort|change de radio)$/.test(n)) {
         if (lui) { PC.radioBaisse(12000); fx.tone([[988, 0.05]]); } // il t'a reconnu : la radio baisse, tu peux parler
         journal(r, dlg.qui, lui ? 'la radio joue : il la baisse et t\'écoute' : 'la radio joue : il attend son nom'); continue;
